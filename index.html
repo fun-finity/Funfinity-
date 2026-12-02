@@ -1,0 +1,2440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Funfinity — Live Scores</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#faf7ff',
+              100: '#f3ebff',
+              200: '#e9d8fd',
+              300: '#d6bcfa',
+              400: '#b794f4',
+              500: '#9f7aea',
+              600: '#805ad5',
+              700: '#6b46c1',
+              800: '#553c9a',
+              900: '#44337a',
+              950: '#2b1955',
+            },
+          },
+        },
+      },
+    };
+  </script>
+  <style>
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: linear-gradient(180deg, #faf7ff 0%, #f2e9fe 100%);
+      color: #2b1955;
+      min-height: 100vh;
+    }
+
+    .bar-fill {
+      transition: height 0.55s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease;
+    }
+
+    .bar-col:hover .bar-fill {
+      filter: brightness(1.05);
+    }
+
+    .bar-col:hover .bar-tooltip {
+      opacity: 1;
+      transform: translate(-50%, -6px);
+      pointer-events: auto;
+    }
+
+    .bar-tooltip {
+      opacity: 0;
+      transform: translate(-50%, 0);
+      transition: opacity 0.18s ease, transform 0.18s ease;
+      pointer-events: none;
+    }
+
+    .chart-grid-lines {
+      background-image: linear-gradient(to bottom, rgba(85, 60, 154, 0.08) 1px, transparent 1px);
+      background-size: 100% 20%;
+    }
+
+    /* Projector Mode */
+    body.projector-mode .hide-in-projector {
+      display: none !important;
+    }
+    body.projector-mode .projector-only {
+      display: inline-flex !important;
+    }
+    body.projector-mode .main-container {
+      max-width: 100% !important;
+      padding: 16px 24px 24px !important;
+    }
+    body.projector-mode .chart-canvas-area {
+      height: 54vh !important;
+      min-height: 320px !important;
+    }
+    body.projector-mode .hero-header {
+      padding-top: 14px !important;
+      padding-bottom: 14px !important;
+    }
+
+    /* TV Livestream Mode (?tv=1) — Read-only leaderboard for TV/OBS */
+    body.tv-stream-mode .hide-in-projector {
+      display: none !important;
+    }
+    body.tv-stream-mode .main-container {
+      max-width: 100% !important;
+      padding: 16px 28px 24px !important;
+    }
+    body.tv-stream-mode .chart-canvas-area {
+      height: 54vh !important;
+      min-height: 320px !important;
+    }
+    body.tv-stream-mode .hero-header {
+      padding-top: 14px !important;
+      padding-bottom: 14px !important;
+    }
+
+    /* Subtle scrollbar for horizontal chart scroll */
+    .custom-scroll::-webkit-scrollbar {
+      height: 7px;
+      width: 7px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #f3ebff;
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #b794f4;
+      border-radius: 999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #805ad5;
+    }
+
+    @keyframes toastIn {
+      from { opacity: 0; transform: translateY(12px) scale(0.96); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    .toast-anim {
+      animation: toastIn 0.22s ease forwards;
+    }
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20%, 60% { transform: translateX(-6px); }
+      40%, 80% { transform: translateX(6px); }
+    }
+    .shake-anim {
+      animation: shake 0.35s ease;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-brand-200 selection:text-brand-950">
+
+  <!-- Member PIN Access Gate -->
+  <div id="pinGateOverlay" class="fixed inset-0 z-50 flex items-center justify-center bg-gradient-to-br from-brand-100 via-brand-50 to-purple-100 p-4">
+    <div id="pinGateCard" class="w-full max-w-sm rounded-3xl border border-brand-200 bg-white/95 p-6 sm:p-7 shadow-2xl shadow-brand-900/10 backdrop-blur">
+      <div class="flex flex-col items-center text-center">
+        <div class="flex h-14 w-14 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 text-white shadow-md shadow-brand-400/25">
+          <i data-lucide="lock" class="h-7 w-7"></i>
+        </div>
+        <h1 class="mt-4 text-xl font-extrabold tracking-tight text-brand-950">FUNFINITY · Member Access</h1>
+        <p class="mt-1 text-xs font-medium text-brand-800/70">Enter the member PIN to open the leaderboard and record scores.</p>
+      </div>
+
+      <form id="pinGateForm" class="mt-6 space-y-3">
+        <div>
+          <label for="pinGateInput" class="block text-[11px] font-bold uppercase tracking-wider text-brand-700 mb-1.5">Member PIN</label>
+          <div class="relative">
+            <input
+              id="pinGateInput"
+              type="password"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="12"
+              placeholder="Enter PIN..."
+              class="w-full rounded-xl border border-brand-200 bg-brand-50/40 pl-4 pr-10 py-2.5 text-center text-base font-extrabold tracking-[0.25em] text-brand-950 placeholder:tracking-normal placeholder:font-medium placeholder:text-brand-300 focus:border-brand-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-brand-100"
+            />
+            <button
+              id="togglePinVisibilityBtn"
+              type="button"
+              class="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-brand-400 hover:bg-brand-50 hover:text-brand-700 transition"
+              aria-label="Show or hide PIN"
+            >
+              <i data-lucide="eye" class="h-4 w-4"></i>
+            </button>
+          </div>
+          <p id="pinGateError" class="mt-2 hidden text-center text-xs font-bold text-rose-600"></p>
+        </div>
+
+        <button
+          type="submit"
+          class="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-bold text-white shadow-sm shadow-brand-500/25 hover:bg-brand-600 transition"
+        >
+          <i data-lucide="unlock" class="h-4 w-4"></i>
+          Unlock Funfinity
+        </button>
+      </form>
+    </div>
+  </div>
+
+  <div id="appShell" class="hidden">
+  <!-- Floating Exit Projector Button -->
+  <button
+    id="exitProjectorBtn"
+    type="button"
+    class="projector-only hidden fixed top-4 right-4 z-50 items-center gap-2 rounded-full bg-brand-950/90 px-4 py-2 text-xs font-bold text-white shadow-lg ring-1 ring-white/15 backdrop-blur hover:bg-brand-900 transition"
+  >
+    <i data-lucide="minimize-2" class="w-3.5 h-3.5"></i>
+    Exit Projector (Esc)
+  </button>
+
+  <!-- Fun-Formal Baby Pink Header -->
+  <header class="hero-header relative overflow-hidden border-b border-brand-200 bg-gradient-to-r from-brand-100 via-brand-50 to-purple-100/80 px-4 py-5 sm:py-6 text-brand-950">
+    <div class="pointer-events-none absolute -top-20 -left-16 h-56 w-56 rounded-full bg-brand-300/35 blur-3xl"></div>
+    <div class="pointer-events-none absolute -bottom-24 right-10 h-56 w-56 rounded-full bg-amber-200/30 blur-3xl"></div>
+
+    <div class="relative mx-auto flex max-w-7xl flex-col items-center justify-between gap-4 sm:flex-row">
+      <div class="flex items-center gap-3.5 text-center sm:text-left">
+        <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-400 to-brand-600 text-white shadow-md shadow-brand-400/25 ring-1 ring-white/50">
+          <i data-lucide="sparkles" class="h-6 w-6"></i>
+        </div>
+        <div>
+          <div class="flex flex-wrap items-center justify-center gap-2.5 sm:justify-start">
+            <h1 class="text-2xl font-extrabold tracking-tight text-brand-950 sm:text-3xl">
+              FUNFINITY <span class="font-medium text-brand-600">· Live Scores</span>
+            </h1>
+            <span class="inline-flex items-center gap-1.5 rounded-full bg-white/85 px-2.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-emerald-700 ring-1 ring-emerald-300/70">
+              <span class="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+              Live
+            </span>
+          </div>
+          <p class="mt-0.5 text-xs font-semibold uppercase tracking-widest text-brand-800/65">
+            15 Mini-Games · Official Standings · One Champion
+          </p>
+        </div>
+      </div>
+
+      <!-- Live Summary Pills -->
+      <div class="flex flex-wrap items-center justify-center gap-2.5">
+        <div class="flex items-center gap-2.5 rounded-xl border border-brand-200 bg-white/85 px-3.5 py-2 shadow-sm backdrop-blur">
+          <i data-lucide="users" class="h-4 w-4 text-brand-500"></i>
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-brand-700/60">Players</div>
+            <div id="statPlayers" class="text-sm font-extrabold leading-tight text-brand-950">0</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2.5 rounded-xl border border-brand-200 bg-white/85 px-3.5 py-2 shadow-sm backdrop-blur">
+          <i data-lucide="gamepad-2" class="h-4 w-4 text-brand-500"></i>
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-brand-700/60">Scores Logged</div>
+            <div id="statEntries" class="text-sm font-extrabold leading-tight text-brand-950">0</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50/90 px-3.5 py-2 shadow-sm">
+          <i data-lucide="trophy" class="h-4 w-4 text-amber-600"></i>
+          <div>
+            <div class="text-[10px] font-bold uppercase tracking-wider text-amber-800/70">High Score</div>
+            <div id="statHigh" class="text-sm font-extrabold leading-tight text-amber-950">0 / 150</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container mx-auto max-w-7xl px-3 py-4 sm:px-5 sm:py-5 space-y-4">
+
+    <!-- Control Toolbar -->
+    <section class="hide-in-projector rounded-2xl border border-brand-200/80 bg-white/95 p-3 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <!-- Left Filters -->
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex items-center gap-1.5 rounded-xl bg-brand-50 px-2.5 py-1.5 border border-brand-200/70">
+            <label for="viewSelect" class="text-[11px] font-bold uppercase tracking-wider text-brand-700">View</label>
+            <select id="viewSelect" class="bg-transparent text-xs font-bold text-brand-950 focus:outline-none cursor-pointer">
+              <option value="total">Total score (0–150)</option>
+              <option value="game">Selected game (0–10)</option>
+            </select>
+          </div>
+
+          <div id="gameFilterWrap" class="hidden items-center gap-1.5 rounded-xl bg-brand-100/80 px-2.5 py-1.5 border border-brand-300/70">
+            <label for="gameFilterSelect" class="text-[11px] font-bold uppercase tracking-wider text-brand-800">Game</label>
+            <select id="gameFilterSelect" class="bg-transparent text-xs font-bold text-brand-950 focus:outline-none cursor-pointer"></select>
+          </div>
+
+          <div class="flex items-center gap-1.5 rounded-xl bg-brand-50 px-2.5 py-1.5 border border-brand-200/70">
+            <label for="sortSelect" class="text-[11px] font-bold uppercase tracking-wider text-brand-700">Sort</label>
+            <select id="sortSelect" class="bg-transparent text-xs font-bold text-brand-950 focus:outline-none cursor-pointer">
+              <option value="desc">Highest first</option>
+              <option value="asc">Lowest first</option>
+              <option value="name">Name A–Z</option>
+            </select>
+          </div>
+
+          <div class="relative">
+            <i data-lucide="search" class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-brand-400"></i>
+            <input
+              id="searchInput"
+              type="text"
+              placeholder="Filter player..."
+              class="w-36 sm:w-44 rounded-xl border border-brand-200 bg-white pl-8 pr-3 py-1.5 text-xs font-medium text-brand-950 placeholder:text-brand-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
+            />
+          </div>
+        </div>
+
+        <!-- Right Actions -->
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            id="toggleEntryBtn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-xl bg-brand-500 px-3.5 py-2 text-xs font-bold text-white shadow-sm shadow-brand-500/20 hover:bg-brand-600 transition"
+          >
+            <i data-lucide="plus-circle" class="h-4 w-4"></i>
+            Add Players / Scores
+          </button>
+
+          <button
+            id="manageGamesBtn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-brand-900 hover:bg-brand-50 transition"
+            title="Rename the 15 mini-games"
+          >
+            <i data-lucide="sliders-horizontal" class="h-3.5 w-3.5"></i>
+            <span class="hidden sm:inline">Games</span>
+          </button>
+
+          <button
+            id="projectorBtn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-brand-900 hover:bg-brand-50 transition"
+            title="Fullscreen display mode for projectors"
+          >
+            <i data-lucide="maximize-2" class="h-3.5 w-3.5"></i>
+            <span class="hidden sm:inline">Projector</span>
+          </button>
+
+          <button
+            id="tvLinkBtn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-brand-900 hover:bg-brand-50 transition"
+            title="Copy read-only TV / Livestream leaderboard link"
+          >
+            <i data-lucide="tv" class="h-3.5 w-3.5"></i>
+            <span class="hidden sm:inline">TV Link</span>
+          </button>
+
+          <div class="flex items-center rounded-xl border border-brand-200 bg-white overflow-hidden">
+            <button id="backupBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-brand-900 hover:bg-brand-50 transition border-r border-brand-100" title="Download JSON backup">
+              <i data-lucide="download" class="h-3.5 w-3.5"></i>
+              <span class="hidden md:inline">Backup</span>
+            </button>
+            <button id="restoreBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-brand-900 hover:bg-brand-50 transition border-r border-brand-100" title="Restore from JSON backup">
+              <i data-lucide="upload" class="h-3.5 w-3.5"></i>
+              <span class="hidden md:inline">Restore</span>
+            </button>
+            <button id="exportCsvBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-brand-900 hover:bg-brand-50 transition" title="Export CSV spreadsheet">
+              <i data-lucide="file-spreadsheet" class="h-3.5 w-3.5"></i>
+              <span class="hidden md:inline">CSV</span>
+            </button>
+          </div>
+          <input id="restoreFileInput" type="file" accept="application/json,.json" hidden />
+
+          <button
+            id="syncBtn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-semibold text-brand-900 hover:bg-brand-50 transition"
+            title="Sync players and scores across devices"
+          >
+            <span id="syncDot" class="h-2 w-2 rounded-full bg-slate-300"></span>
+            <span id="syncBtnLabel">Sync</span>
+          </button>
+
+          <div class="flex items-center rounded-xl border border-brand-200 bg-white overflow-hidden">
+            <button id="changePinBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-brand-900 hover:bg-brand-50 transition border-r border-brand-100" title="Change member PIN">
+              <i data-lucide="key-round" class="h-3.5 w-3.5"></i>
+              <span class="hidden lg:inline">PIN</span>
+            </button>
+            <button id="lockAppBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-brand-900 hover:bg-brand-50 transition" title="Lock Funfinity">
+              <i data-lucide="lock" class="h-3.5 w-3.5"></i>
+              <span class="hidden lg:inline">Lock</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Collapsible Score Counter Panel -->
+    <section id="entryPanel" class="hide-in-projector hidden rounded-2xl border border-brand-200 bg-white p-4 sm:p-5 shadow-md">
+      <div class="flex flex-wrap items-center justify-between gap-2 pb-3 mb-4 border-b border-brand-100">
+        <div class="flex items-center gap-2.5">
+          <span class="flex h-8 w-8 items-center justify-center rounded-xl bg-brand-100 text-brand-600">
+            <i data-lucide="target" class="h-4 w-4"></i>
+          </span>
+          <div>
+            <h2 class="text-base font-extrabold text-brand-950">Funfinity Score Counter</h2>
+            <p class="text-xs text-brand-800/65">Add participants and record points (0–10) for each mini-game.</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="undoBtn" type="button" disabled class="inline-flex items-center gap-1.5 rounded-xl border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-bold text-brand-900 hover:bg-brand-100 disabled:opacity-40 disabled:cursor-not-allowed transition">
+            <i data-lucide="undo-2" class="h-3.5 w-3.5"></i>
+            Undo
+          </button>
+          <button id="closeEntryBtn" type="button" class="rounded-xl p-1.5 text-brand-400 hover:bg-brand-50 hover:text-brand-800 transition" aria-label="Close score counter">
+            <i data-lucide="x" class="h-4 w-4"></i>
+          </button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 gap-5 lg:grid-cols-12">
+        <!-- Add Participant Box (Admin Only) -->
+        <div class="lg:col-span-4 rounded-xl bg-brand-50/70 border border-brand-200/70 p-3.5 flex flex-col justify-between gap-3">
+          <div id="participantAdminLocked" class="flex flex-col justify-between gap-3 h-full">
+            <div>
+              <div class="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-brand-800 mb-1">
+                <i data-lucide="shield-check" class="h-3.5 w-3.5 text-brand-600"></i>
+                1. Participants (Admin Only)
+              </div>
+              <p class="text-xs text-brand-800/70">Only the organizer can add, rename, or remove participants. Members can record scores on the right.</p>
+            </div>
+            <div class="flex gap-2">
+              <input
+                id="entryAdminPinInput"
+                type="password"
+                inputmode="numeric"
+                maxlength="12"
+                placeholder="Admin PIN"
+                class="min-w-0 flex-1 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-bold text-brand-950 placeholder:text-brand-300 focus:border-brand-500 focus:outline-none"
+              />
+              <button
+                id="unlockEntryAdminBtn"
+                type="button"
+                class="shrink-0 rounded-xl bg-brand-800 px-3.5 py-2 text-xs font-bold text-white hover:bg-brand-900 transition"
+              >
+                Unlock
+              </button>
+            </div>
+          </div>
+
+          <div id="participantAdminUnlocked" class="hidden flex-col justify-between gap-3 h-full">
+            <div>
+              <label for="newPlayerInput" class="block text-[11px] font-bold uppercase tracking-wider text-brand-800 mb-1.5">
+                1. Add New Participant (Admin)
+              </label>
+              <div class="flex gap-2">
+                <input
+                  id="newPlayerInput"
+                  type="text"
+                  maxlength="40"
+                  placeholder="Type player or team name..."
+                  class="min-w-0 flex-1 rounded-xl border border-brand-200 bg-white px-3 py-2 text-sm font-medium text-brand-950 placeholder:text-brand-300 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                />
+                <button
+                  id="addPlayerBtn"
+                  type="button"
+                  class="shrink-0 rounded-xl bg-brand-800 px-3.5 py-2 text-xs font-bold text-white hover:bg-brand-900 transition"
+                >
+                  + Add
+                </button>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-brand-200/70">
+              <button id="resetScoresBtn" type="button" class="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 transition">
+                <i data-lucide="rotate-ccw" class="h-3 w-3"></i>
+                Reset Scores
+              </button>
+              <button id="clearAllBtn" type="button" class="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 transition">
+                <i data-lucide="trash-2" class="h-3 w-3"></i>
+                Clear All
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Record Score Box -->
+        <div class="lg:col-span-8 rounded-xl bg-white border border-brand-200/80 p-3.5 space-y-3">
+          <div class="text-[11px] font-bold uppercase tracking-wider text-brand-800">
+            2. Record or Update Mini-Game Score
+          </div>
+
+          <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <div class="flex items-center justify-between mb-1">
+                <label for="scorePlayerSearchInput" class="block text-[11px] font-semibold text-brand-800/75">Participant</label>
+                <button id="viewPlayerPointsBtn" type="button" disabled class="text-[11px] font-bold text-brand-600 hover:underline disabled:opacity-40 disabled:no-underline disabled:cursor-not-allowed">
+                  View Points
+                </button>
+              </div>
+              <div class="relative mb-1.5">
+                <i data-lucide="search" class="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-brand-400"></i>
+                <input
+                  id="scorePlayerSearchInput"
+                  type="text"
+                  placeholder="Search participant name..."
+                  class="w-full rounded-xl border border-brand-200 bg-white pl-8 pr-7 py-1.5 text-xs font-medium text-brand-950 placeholder:text-brand-300 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                />
+                <button
+                  id="clearScorePlayerSearchBtn"
+                  type="button"
+                  class="hidden absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-brand-400 hover:bg-brand-50 hover:text-brand-700 transition"
+                  aria-label="Clear participant search"
+                >
+                  <i data-lucide="x" class="h-3 w-3"></i>
+                </button>
+              </div>
+              <select id="scorePlayerSelect" class="w-full rounded-xl border border-brand-200 bg-brand-50/50 px-3 py-2 text-sm font-semibold text-brand-950 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100">
+                <option value="">Choose participant...</option>
+              </select>
+            </div>
+            <div>
+              <label for="scoreGameSelect" class="block text-[11px] font-semibold text-brand-800/75 mb-1">Mini-Game</label>
+              <select id="scoreGameSelect" class="w-full rounded-xl border border-brand-200 bg-brand-50/50 px-3 py-2 text-sm font-semibold text-brand-950 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"></select>
+            </div>
+            <div>
+              <label for="scorePointsInput" class="flex items-center justify-between text-[11px] font-semibold text-brand-800/75 mb-1">
+                <span>Points (0–10)</span>
+                <span id="existingScoreHint" class="text-[10px] font-bold text-brand-600"></span>
+              </label>
+              <div class="flex gap-2">
+                <input
+                  id="scorePointsInput"
+                  type="number"
+                  min="0"
+                  max="10"
+                  step="1"
+                  placeholder="0–10"
+                  class="min-w-0 flex-1 rounded-xl border border-brand-200 bg-white px-3 py-2 text-sm font-bold text-brand-950 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100"
+                />
+                <button
+                  id="saveScoreBtn"
+                  type="button"
+                  class="shrink-0 rounded-xl bg-brand-500 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-brand-600 transition"
+                >
+                  Save
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- Quick-Pick 0-10 Score Pills -->
+          <div class="flex flex-wrap items-center gap-1.5 pt-1">
+            <span class="text-[11px] font-semibold text-brand-700/70 mr-1">Quick pick:</span>
+            <div id="quickScorePills" class="flex flex-wrap gap-1.5"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Stepped Podium (Always Top 3 by True Rank) -->
+    <section aria-label="Top 3 Podium" class="grid grid-cols-1 gap-3 sm:grid-cols-3 sm:items-end">
+      <!-- 2nd Place (Left on desktop, 2nd on mobile) -->
+      <div id="podiumSecond" class="order-2 sm:order-1 rounded-2xl border border-brand-200/80 bg-white p-4 shadow-sm transition hover:shadow-md">
+        <div class="flex items-center gap-3.5">
+          <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-brand-50 text-brand-700 ring-1 ring-brand-200">
+            <span class="text-sm font-black">2ND</span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-brand-700/70">2nd Place</span>
+              <span class="podium-meta text-[11px] font-medium text-brand-400"></span>
+            </div>
+            <div class="podium-name truncate text-lg font-extrabold text-brand-950 mt-0.5">—</div>
+            <div class="podium-score text-base font-bold text-brand-600">0 / 150</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 1st Place (Center & Elevated on desktop, 1st on mobile) -->
+      <div id="podiumFirst" class="order-1 sm:order-2 rounded-2xl border border-amber-300 bg-gradient-to-br from-amber-50/90 via-white to-brand-50/50 p-5 shadow-md shadow-amber-500/10 transition hover:shadow-lg sm:-translate-y-1">
+        <div class="flex items-center gap-3.5">
+          <div class="flex h-14 w-14 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-amber-500 text-white shadow-md shadow-amber-500/25">
+            <i data-lucide="crown" class="h-7 w-7"></i>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-amber-800 ring-1 ring-amber-300/60">1st Place · Leader</span>
+              <span class="podium-meta text-[11px] font-medium text-amber-700/70"></span>
+            </div>
+            <div class="podium-name truncate text-xl font-black text-brand-950 mt-0.5">—</div>
+            <div class="podium-score text-lg font-extrabold text-amber-700">0 / 150</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 3rd Place (Right on desktop, 3rd on mobile) -->
+      <div id="podiumThird" class="order-3 rounded-2xl border border-brand-200/80 bg-white p-4 shadow-sm transition hover:shadow-md">
+        <div class="flex items-center gap-3.5">
+          <div class="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-violet-50 text-violet-700 ring-1 ring-violet-200">
+            <span class="text-sm font-black">3RD</span>
+          </div>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] font-bold uppercase tracking-wider text-violet-700/75">3rd Place</span>
+              <span class="podium-meta text-[11px] font-medium text-brand-400"></span>
+            </div>
+            <div class="podium-name truncate text-lg font-extrabold text-brand-950 mt-0.5">—</div>
+            <div class="podium-score text-base font-bold text-brand-600">0 / 150</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Main Leaderboard Panel (Chart & Table Switcher) -->
+    <section class="rounded-2xl border border-brand-200/80 bg-white p-4 sm:p-6 shadow-sm">
+      <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+        <div>
+          <h2 class="flex items-center gap-2 text-lg sm:text-xl font-extrabold text-brand-950">
+            <i data-lucide="bar-chart-2" class="h-5 w-5 text-brand-500"></i>
+            <span id="leaderboardHeading">Funfinity Live Leaderboard</span>
+          </h2>
+          <p id="chartCaption" class="text-xs font-medium text-brand-800/60 mt-0.5">
+            Participant total scores out of 150 across 15 mini-games
+          </p>
+        </div>
+
+        <!-- View Mode Tabs -->
+        <div class="hide-in-projector inline-flex rounded-xl bg-brand-50 p-1 border border-brand-200/70">
+          <button
+            id="tabChartBtn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-brand-950 shadow-sm transition"
+          >
+            <i data-lucide="bar-chart-3" class="h-3.5 w-3.5 text-brand-500"></i>
+            Bar Chart
+          </button>
+          <button
+            id="tabTableBtn"
+            type="button"
+            class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:text-brand-950 transition"
+          >
+            <i data-lucide="table-2" class="h-3.5 w-3.5"></i>
+            Scoreboard Table
+          </button>
+        </div>
+      </div>
+
+      <!-- Bar Chart View -->
+      <div id="chartView" class="custom-scroll overflow-x-auto pb-2">
+        <div class="chart-canvas-area relative flex h-80 sm:h-96 min-w-[520px] pt-8 pb-12 pl-11 pr-3">
+          <!-- Dynamic Y-Axis -->
+          <div id="yAxisLabels" class="pointer-events-none absolute left-0 top-8 bottom-12 w-9 flex flex-col justify-between text-right pr-2 text-[11px] font-semibold text-brand-700/60">
+            <span>150</span>
+            <span>120</span>
+            <span>90</span>
+            <span>60</span>
+            <span>30</span>
+            <span>0</span>
+          </div>
+
+          <!-- Grid & Bars -->
+          <div id="barsContainer" class="chart-grid-lines relative flex flex-1 items-end gap-3 sm:gap-5 border-b-2 border-l border-brand-200 px-3 sm:px-5">
+            <!-- Bars rendered by JS -->
+          </div>
+        </div>
+      </div>
+
+      <!-- Detailed Table View -->
+      <div id="tableView" class="hidden overflow-x-auto custom-scroll">
+        <table class="w-full text-left border-collapse min-w-[600px]">
+          <thead>
+            <tr class="border-b border-brand-100 text-[11px] font-bold uppercase tracking-wider text-brand-700/70">
+              <th class="py-2.5 px-3 w-16">Rank</th>
+              <th class="py-2.5 px-3">Participant</th>
+              <th class="py-2.5 px-3">Progress</th>
+              <th class="py-2.5 px-3 text-center">Games</th>
+              <th class="py-2.5 px-3 text-right">Score</th>
+              <th class="py-2.5 px-3 text-right hide-in-projector">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="tableBody" class="divide-y divide-brand-100/70 text-sm">
+            <!-- Rows rendered by JS -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="hide-in-projector py-5 text-center text-xs font-medium text-brand-800/55">
+    <strong>Funfinity</strong> · Live Leaderboard · Scores save automatically in this browser.
+  </footer>
+
+  </div><!-- /#appShell -->
+
+  <!-- Change PIN Modal -->
+  <div id="pinModalOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-brand-950/40 p-4 backdrop-blur-xs">
+    <div class="w-full max-w-sm rounded-2xl border border-brand-200 bg-white p-5 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-extrabold text-brand-950">Update Security PINs</h3>
+          <p class="text-xs text-brand-700/70 mt-0.5">Admin-only: enter your Admin PIN to update either PIN.</p>
+        </div>
+        <button id="pinModalCloseBtn" type="button" class="rounded-lg p-1 text-brand-400 hover:bg-brand-50 hover:text-brand-700">
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+      <div class="mt-4 space-y-3">
+        <div>
+          <label for="pinTypeSelect" class="block text-[11px] font-bold uppercase tracking-wider text-brand-700 mb-1">Which PIN?</label>
+          <select id="pinTypeSelect" class="w-full rounded-xl border border-brand-200 bg-brand-50/50 px-3 py-2 text-xs font-bold text-brand-950 focus:border-brand-500 focus:outline-none">
+            <option value="member">Member PIN (Score Entry Access)</option>
+            <option value="admin">Admin PIN (Rename Mini-Games)</option>
+          </select>
+        </div>
+        <div>
+          <label for="currentPinInput" class="block text-[11px] font-bold uppercase tracking-wider text-brand-700 mb-1">Admin PIN (Required)</label>
+          <input id="currentPinInput" type="password" inputmode="numeric" maxlength="12" placeholder="Enter Admin PIN" class="w-full rounded-xl border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-950 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+        </div>
+        <div>
+          <label for="newPinInput" class="block text-[11px] font-bold uppercase tracking-wider text-brand-700 mb-1">New PIN (4–12 characters)</label>
+          <input id="newPinInput" type="password" inputmode="numeric" maxlength="12" placeholder="Enter new PIN" class="w-full rounded-xl border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-950 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+        </div>
+        <p id="pinModalError" class="hidden text-xs font-bold text-rose-600"></p>
+      </div>
+      <div class="mt-5 flex justify-end gap-2">
+        <button id="pinModalCancelBtn" type="button" class="rounded-xl border border-brand-200 bg-white px-4 py-2 text-xs font-bold text-brand-800 hover:bg-brand-50 transition">Cancel</button>
+        <button id="pinModalSaveBtn" type="button" class="rounded-xl bg-brand-600 px-4 py-2 text-xs font-bold text-white hover:bg-brand-700 transition">Save PIN</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Multi-Device Cloud Sync Modal -->
+  <div id="syncModalOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-brand-950/40 p-4 backdrop-blur-xs">
+    <div class="w-full max-w-md rounded-2xl border border-brand-200 bg-white p-5 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <div>
+          <h3 class="text-base font-extrabold text-brand-950">Multi-Device Live Sync</h3>
+          <p class="text-xs text-brand-700/70 mt-0.5">Share players and live scores across all volunteers' devices.</p>
+        </div>
+        <button id="syncModalCloseBtn" type="button" class="rounded-lg p-1 text-brand-400 hover:bg-brand-50 hover:text-brand-700">
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+
+      <div class="mt-3 rounded-xl border border-brand-100 bg-brand-50/60 p-3 text-[11px] leading-relaxed text-brand-900">
+        <strong>Quick setup (free):</strong> Create a <strong>Firebase Realtime Database</strong>, copy its <code class="rounded bg-white px-1 py-0.5 font-mono text-[10px]">https://...firebaseio.com</code> URL, and paste it below. Everyone using the same URL &amp; Room ID stays synced automatically.
+      </div>
+
+      <div class="mt-4 space-y-3">
+        <div>
+          <label for="syncUrlInput" class="block text-[11px] font-bold uppercase tracking-wider text-brand-700 mb-1">Firebase Realtime Database URL</label>
+          <input id="syncUrlInput" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com" class="w-full rounded-xl border border-brand-200 px-3 py-2 text-xs font-semibold text-brand-950 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+        </div>
+        <div>
+          <label for="syncRoomInput" class="block text-[11px] font-bold uppercase tracking-wider text-brand-700 mb-1">Event Room ID</label>
+          <input id="syncRoomInput" type="text" maxlength="40" placeholder="funfinity-event" class="w-full rounded-xl border border-brand-200 px-3 py-2 text-xs font-semibold text-brand-950 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+        </div>
+        <p id="syncModalStatus" class="hidden text-xs font-semibold"></p>
+      </div>
+
+      <div class="mt-4 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-brand-100">
+        <div class="flex gap-2">
+          <button id="copySyncLinkBtn" type="button" class="inline-flex items-center gap-1 rounded-xl border border-brand-200 bg-brand-50 px-3 py-2 text-xs font-bold text-brand-800 hover:bg-brand-100 transition">
+            <i data-lucide="link" class="h-3.5 w-3.5"></i>
+            Copy Sync Link
+          </button>
+          <button id="disableSyncBtn" type="button" class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100 transition">
+            Disconnect
+          </button>
+        </div>
+        <button id="saveSyncBtn" type="button" class="rounded-xl bg-brand-600 px-4 py-2 text-xs font-bold text-white hover:bg-brand-700 transition">
+          Connect &amp; Sync
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Individual Participant Points Modal -->
+  <div id="playerDetailsModalOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-brand-950/40 p-4 backdrop-blur-xs">
+    <div class="flex max-h-[88vh] w-full max-w-xl flex-col rounded-2xl border border-brand-200 bg-white shadow-2xl">
+      <div class="flex items-center justify-between gap-3 border-b border-brand-100 px-5 py-4">
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <h3 id="detailsPlayerName" class="text-base font-extrabold text-brand-950 truncate">Participant Points</h3>
+            <span id="detailsPlayerRankBadge" class="inline-flex items-center rounded-full bg-brand-100 px-2.5 py-0.5 text-[11px] font-extrabold text-brand-800">#1</span>
+          </div>
+          <p class="text-xs text-brand-700/70 mt-0.5">Game-by-game points breakdown across all 15 mini-games</p>
+        </div>
+        <button id="detailsModalCloseBtn" type="button" class="rounded-lg p-1.5 text-brand-400 hover:bg-brand-50 hover:text-brand-700">
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+
+      <!-- Switcher & Summary Stats -->
+      <div class="border-b border-brand-100 bg-brand-50/50 px-5 py-3 space-y-3">
+        <div class="flex items-center gap-2">
+          <label for="detailsPlayerSelect" class="text-[11px] font-bold uppercase tracking-wider text-brand-700 shrink-0">Player:</label>
+          <select id="detailsPlayerSelect" class="min-w-0 flex-1 rounded-xl border border-brand-200 bg-white px-3 py-1.5 text-xs font-bold text-brand-950 focus:border-brand-500 focus:outline-none"></select>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-xl border border-brand-200/80 bg-white px-2.5 py-2">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-brand-700/60">Total Score</div>
+            <div id="detailsTotalScore" class="text-sm font-black text-brand-950 mt-0.5">0 / 150</div>
+          </div>
+          <div class="rounded-xl border border-brand-200/80 bg-white px-2.5 py-2">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-brand-700/60">Games Played</div>
+            <div id="detailsGamesPlayed" class="text-sm font-black text-brand-950 mt-0.5">0 / 15</div>
+          </div>
+          <div class="rounded-xl border border-brand-200/80 bg-white px-2.5 py-2">
+            <div class="text-[10px] font-bold uppercase tracking-wider text-brand-700/60">Average</div>
+            <div id="detailsAvgScore" class="text-sm font-black text-brand-950 mt-0.5">0.0 / 10</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 15 Mini-Games Points List -->
+      <div id="detailsGamesList" class="custom-scroll flex-1 overflow-y-auto divide-y divide-brand-100/70 px-5 py-2"></div>
+
+      <div class="flex items-center justify-end border-t border-brand-100 px-5 py-3">
+        <button id="detailsModalDoneBtn" type="button" class="rounded-xl bg-brand-600 px-4 py-2 text-xs font-bold text-white hover:bg-brand-700 transition">
+          Close
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Container -->
+  <div id="toastContainer" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none"></div>
+
+  <!-- Confirmation / Prompt Modal (replaces browser confirm/prompt) -->
+  <div id="modalOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-brand-950/40 p-4 backdrop-blur-xs">
+    <div class="w-full max-w-md rounded-2xl border border-brand-200 bg-white p-5 shadow-2xl">
+      <div class="flex items-start justify-between gap-3">
+        <h3 id="modalTitle" class="text-base font-extrabold text-brand-950">Confirm Action</h3>
+        <button id="modalCloseBtn" type="button" class="rounded-lg p-1 text-brand-400 hover:bg-brand-50 hover:text-brand-700">
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+      <p id="modalBody" class="mt-2 text-sm text-brand-800/80"></p>
+      <div id="modalInputWrap" class="mt-3 hidden">
+        <input id="modalInput" type="text" maxlength="40" class="w-full rounded-xl border border-brand-200 px-3 py-2 text-sm font-semibold text-brand-950 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-100" />
+      </div>
+      <div class="mt-5 flex justify-end gap-2">
+        <button id="modalCancelBtn" type="button" class="rounded-xl border border-brand-200 bg-white px-4 py-2 text-xs font-bold text-brand-800 hover:bg-brand-50 transition">
+          Cancel
+        </button>
+        <button id="modalConfirmBtn" type="button" class="rounded-xl bg-brand-600 px-4 py-2 text-xs font-bold text-white hover:bg-brand-700 transition">
+          Confirm
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Manage 15 Mini-Games Modal -->
+  <div id="gamesModalOverlay" class="fixed inset-0 z-50 hidden items-center justify-center bg-brand-950/40 p-4 backdrop-blur-xs">
+    <div class="flex max-h-[85vh] w-full max-w-xl flex-col rounded-2xl border border-brand-200 bg-white shadow-2xl">
+      <div class="flex items-center justify-between border-b border-brand-100 px-5 py-4">
+        <div>
+          <h3 class="text-base font-extrabold text-brand-950">Customize Funfinity Mini-Games</h3>
+          <p class="text-xs text-brand-700/70">Admin-only: only you can rename the 15 mini-games.</p>
+        </div>
+        <button id="gamesModalCloseBtn" type="button" class="rounded-lg p-1.5 text-brand-400 hover:bg-brand-50 hover:text-brand-700">
+          <i data-lucide="x" class="h-4 w-4"></i>
+        </button>
+      </div>
+      <div id="gamesAdminGate" class="border-b border-brand-100 bg-brand-50/70 px-5 py-3">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="inline-flex items-center gap-1.5 text-xs font-bold text-brand-900">
+            <i data-lucide="shield-check" class="h-4 w-4 text-brand-600"></i>
+            Admin PIN required to edit:
+          </span>
+          <input id="gamesAdminPinInput" type="password" inputmode="numeric" maxlength="12" placeholder="Admin PIN" class="w-32 rounded-lg border border-brand-200 bg-white px-2.5 py-1.5 text-xs font-bold text-brand-950 focus:border-brand-500 focus:outline-none" />
+          <button id="unlockGamesAdminBtn" type="button" class="rounded-lg bg-brand-700 px-3 py-1.5 text-xs font-bold text-white hover:bg-brand-800 transition">Unlock</button>
+          <span id="gamesAdminStatus" class="text-xs font-semibold text-brand-700"></span>
+        </div>
+      </div>
+      <div id="gamesModalList" class="custom-scroll grid grid-cols-1 sm:grid-cols-2 gap-2.5 overflow-y-auto p-5"></div>
+      <div class="flex items-center justify-between border-t border-brand-100 px-5 py-3.5">
+        <button id="resetGameNamesBtn" type="button" class="text-xs font-bold text-brand-600 hover:underline disabled:opacity-40 disabled:cursor-not-allowed">
+          Reset to Game 1–15
+        </button>
+        <div class="flex gap-2">
+          <button id="gamesModalCancelBtn" type="button" class="rounded-xl border border-brand-200 bg-white px-4 py-2 text-xs font-bold text-brand-800 hover:bg-brand-50">
+            Cancel
+          </button>
+          <button id="gamesModalSaveBtn" type="button" class="rounded-xl bg-brand-600 px-4 py-2 text-xs font-bold text-white hover:bg-brand-700 disabled:opacity-40 disabled:cursor-not-allowed">
+            Save Names
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const STORAGE_KEY = 'funfinity-leaderboard-v1';
+      const PIN_STORAGE_KEY = 'funfinity-member-pin-v1';
+      const ADMIN_PIN_STORAGE_KEY = 'funfinity-admin-pin-v1';
+      const SESSION_UNLOCK_KEY = 'funfinity-unlocked-v1';
+      const DEFAULT_PIN = '2026';
+      const DEFAULT_ADMIN_PIN = '9999';
+      let adminUnlocked = false;
+      const SYNC_CONFIG_KEY = 'funfinity-sync-config-v1';
+      const DEFAULT_SYNC_URL = 'https://funfinity-2658c-default-rtdb.firebaseio.com';
+      const DEFAULT_SYNC_ROOM = 'funfinity-event';
+      let syncTimer = null;
+      let syncConfig = { url: DEFAULT_SYNC_URL, room: DEFAULT_SYNC_ROOM };
+      const isTvStreamMode = (() => {
+        try {
+          const p = new URLSearchParams(window.location.search);
+          return p.get('tv') === '1' || p.get('mode') === 'tv';
+        } catch (err) {
+          return false;
+        }
+      })();
+      const TOTAL_GAMES = 15;
+      const MAX_GAME_SCORE = 10;
+      const MAX_TOTAL_SCORE = TOTAL_GAMES * MAX_GAME_SCORE;
+
+      const DEFAULT_GAME_NAMES = {};
+      for (let i = 1; i <= TOTAL_GAMES; i++) {
+        DEFAULT_GAME_NAMES[i] = `Game ${i}`;
+      }
+
+      let db = {
+        isDemo: false,
+        players: [],
+        scores: {},
+        gameNames: { ...DEFAULT_GAME_NAMES },
+      };
+
+      let activeTab = 'chart'; // 'chart' | 'table'
+      let undoSnapshot = null;
+      let modalResolve = null;
+
+      const $ = (id) => document.getElementById(id);
+
+      // Safe localStorage helpers
+      function saveToStorage(skipPush = false) {
+        db.updatedAt = Date.now();
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+        } catch (err) {
+          // Ignore storage quota or sandbox restrictions
+        }
+        if (!skipPush && syncConfig.url) {
+          pushToCloud();
+        }
+      }
+
+      function normalizeSyncUrl(raw) {
+        let u = (raw || '').trim().replace(/\/+$/, '');
+        if (!u) return '';
+        if (!/^https:\/\//i.test(u)) return '';
+        return u;
+      }
+
+      function getSyncEndpoint() {
+        const base = normalizeSyncUrl(syncConfig.url);
+        if (!base) return '';
+        const room = (syncConfig.room || 'funfinity-event').trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'funfinity-event';
+        return `${base}/funfinity_rooms/${room}.json`;
+      }
+
+      function updateSyncIndicator(state) {
+        const dot = $('syncDot');
+        const label = $('syncBtnLabel');
+        if (!dot || !label) return;
+        if (state === 'connected') {
+          dot.className = 'h-2 w-2 rounded-full bg-emerald-500 animate-pulse';
+          label.textContent = 'Synced';
+        } else if (state === 'error') {
+          dot.className = 'h-2 w-2 rounded-full bg-rose-500';
+          label.textContent = 'Sync Error';
+        } else {
+          dot.className = 'h-2 w-2 rounded-full bg-slate-300';
+          label.textContent = 'Sync';
+        }
+      }
+
+      async function pushToCloud() {
+        const endpoint = getSyncEndpoint();
+        if (!endpoint) return;
+        try {
+          const res = await fetch(endpoint, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(db),
+            keepalive: true,
+          });
+          if (!res.ok) throw new Error('Sync push failed');
+          updateSyncIndicator('connected');
+        } catch (err) {
+          updateSyncIndicator('error');
+        }
+      }
+
+      function mergeCloudState(remote) {
+        const remoteTs = Number(remote.updatedAt || 0);
+        const localTs = Number(db.updatedAt || 0);
+        const remoteIsNewer = remoteTs >= localTs;
+
+        // Merge players by id (preserving players added on either device)
+        const playerMap = new Map();
+        const primary = remoteIsNewer ? (remote.players || []) : (db.players || []);
+        const secondary = remoteIsNewer ? (db.players || []) : (remote.players || []);
+        [...primary, ...secondary].forEach((p) => {
+          if (p && p.id && !playerMap.has(p.id)) {
+            playerMap.set(p.id, p);
+          }
+        });
+
+        // Merge scores per player & game (newer timestamp wins on conflicts)
+        const mergedScores = {};
+        const olderScores = remoteIsNewer ? (db.scores || {}) : (remote.scores || {});
+        const newerScores = remoteIsNewer ? (remote.scores || {}) : (db.scores || {});
+        for (const pid of playerMap.keys()) {
+          mergedScores[pid] = { ...(olderScores[pid] || {}), ...(newerScores[pid] || {}) };
+        }
+
+        const mergedGames = remoteIsNewer
+          ? { ...DEFAULT_GAME_NAMES, ...(db.gameNames || {}), ...(remote.gameNames || {}) }
+          : { ...DEFAULT_GAME_NAMES, ...(remote.gameNames || {}), ...(db.gameNames || {}) };
+
+        db = {
+          isDemo: false,
+          updatedAt: Math.max(remoteTs, localTs),
+          players: Array.from(playerMap.values()),
+          scores: mergedScores,
+          gameNames: mergedGames,
+        };
+      }
+
+      async function pullFromCloud(showErrors = false) {
+        const endpoint = getSyncEndpoint();
+        if (!endpoint) return;
+        try {
+          const res = await fetch(endpoint, { cache: 'no-store' });
+          if (!res.ok) throw new Error('Sync fetch failed');
+          const remote = await res.json();
+          updateSyncIndicator('connected');
+          if (remote && Array.isArray(remote.players) && remote.scores && typeof remote.scores === 'object') {
+            const remoteTs = Number(remote.updatedAt || 0);
+            const localTs = Number(db.updatedAt || 0);
+            if (remoteTs !== localTs) {
+              const hadLocalOnlyPlayers = localTs > remoteTs && db.players.length > 0;
+              mergeCloudState(remote);
+              try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+              } catch (err) {}
+              populateGameSelects();
+              render();
+              if (hadLocalOnlyPlayers) {
+                await pushToCloud();
+              }
+            }
+          } else if (db.players.length > 0) {
+            await pushToCloud();
+          }
+        } catch (err) {
+          updateSyncIndicator('error');
+          if (showErrors) {
+            showToast('Could not reach sync database. Check URL and database rules.', 'error');
+          }
+        }
+      }
+
+      function startSyncPolling() {
+        if (syncTimer) {
+          clearInterval(syncTimer);
+          syncTimer = null;
+        }
+        if (!getSyncEndpoint()) {
+          updateSyncIndicator('idle');
+          return;
+        }
+        pullFromCloud(false);
+        syncTimer = setInterval(() => pullFromCloud(false), 3000);
+      }
+
+      function loadSyncConfig() {
+        try {
+          const params = new URLSearchParams(window.location.search);
+          const urlParam = params.get('sync');
+          const roomParam = params.get('room');
+          if (urlParam && normalizeSyncUrl(urlParam)) {
+            syncConfig = {
+              url: normalizeSyncUrl(urlParam),
+              room: (roomParam || 'funfinity-event').trim(),
+            };
+            localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(syncConfig));
+            return;
+          }
+          const saved = localStorage.getItem(SYNC_CONFIG_KEY);
+          if (saved) {
+            const parsed = JSON.parse(saved);
+            if (parsed && parsed.url) {
+              syncConfig = {
+                url: normalizeSyncUrl(parsed.url),
+                room: parsed.room || 'funfinity-event',
+              };
+            }
+          }
+        } catch (err) {}
+      }
+
+      function loadFromStorage() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (parsed && !parsed.isDemo && Array.isArray(parsed.players) && parsed.scores && typeof parsed.scores === 'object') {
+              db = {
+                isDemo: false,
+                players: parsed.players,
+                scores: parsed.scores,
+                gameNames: { ...DEFAULT_GAME_NAMES, ...(parsed.gameNames || {}) },
+              };
+              return;
+            }
+          }
+        } catch (err) {
+          // Fallback to clean empty state below
+        }
+        db = {
+          isDemo: false,
+          players: [],
+          scores: {},
+          gameNames: { ...DEFAULT_GAME_NAMES },
+        };
+      }
+
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, (ch) => ({
+          '&': '&amp;',
+          '<': '&lt;',
+          '>': '&gt;',
+          '"': '&quot;',
+          "'": '&#39;',
+        }[ch]));
+      }
+
+      function getGameLabel(num) {
+        const custom = db.gameNames && db.gameNames[num];
+        return custom && custom.trim() ? custom.trim() : `Game ${num}`;
+      }
+
+      function getPlayerTotal(playerId) {
+        const map = db.scores[playerId] || {};
+        return Object.values(map).reduce((sum, val) => sum + (Number(val) || 0), 0);
+      }
+
+      function getPlayerGamesCount(playerId) {
+        const map = db.scores[playerId] || {};
+        return Object.keys(map).filter((k) => map[k] !== undefined && map[k] !== null && map[k] !== '').length;
+      }
+
+      function getPlayerDisplayScore(playerId) {
+        if ($('viewSelect').value === 'total') {
+          return getPlayerTotal(playerId);
+        }
+        const g = $('gameFilterSelect').value;
+        return Number(db.scores[playerId]?.[g] ?? 0);
+      }
+
+      function getTrueRankedPlayers() {
+        return [...db.players].sort((a, b) => {
+          const diff = getPlayerDisplayScore(b.id) - getPlayerDisplayScore(a.id);
+          if (diff !== 0) return diff;
+          const totalDiff = getPlayerTotal(b.id) - getPlayerTotal(a.id);
+          if (totalDiff !== 0) return totalDiff;
+          return a.name.localeCompare(b.name);
+        });
+      }
+
+      function getFilteredSortedPlayers() {
+        const query = $('searchInput').value.trim().toLowerCase();
+        const sortMode = $('sortSelect').value;
+        const list = db.players.filter((p) => !query || p.name.toLowerCase().includes(query));
+        list.sort((a, b) => {
+          if (sortMode === 'name') return a.name.localeCompare(b.name);
+          if (sortMode === 'asc') {
+            const diff = getPlayerDisplayScore(a.id) - getPlayerDisplayScore(b.id);
+            return diff !== 0 ? diff : a.name.localeCompare(b.name);
+          }
+          const diff = getPlayerDisplayScore(b.id) - getPlayerDisplayScore(a.id);
+          if (diff !== 0) return diff;
+          return getPlayerTotal(b.id) - getPlayerTotal(a.id) || a.name.localeCompare(b.name);
+        });
+        return list;
+      }
+
+      function getRankMap() {
+        const ranked = getTrueRankedPlayers();
+        const map = {};
+        let currentRank = 1;
+        ranked.forEach((p, idx) => {
+          if (idx > 0 && getPlayerDisplayScore(p.id) < getPlayerDisplayScore(ranked[idx - 1].id)) {
+            currentRank = idx + 1;
+          }
+          map[p.id] = currentRank;
+        });
+        return map;
+      }
+
+      // Toast notifications
+      function showToast(message, type = 'info') {
+        const container = $('toastContainer');
+        const toast = document.createElement('div');
+        const styles = {
+          success: 'border-emerald-200 bg-emerald-50 text-emerald-900',
+          error: 'border-rose-200 bg-rose-50 text-rose-900',
+          info: 'border-brand-200 bg-white text-brand-950',
+        };
+        const dot = {
+          success: 'bg-emerald-500',
+          error: 'bg-rose-500',
+          info: 'bg-brand-500',
+        };
+        toast.className = `toast-anim pointer-events-auto flex items-center gap-2.5 rounded-xl border px-3.5 py-2.5 text-xs font-semibold shadow-lg ${styles[type] || styles.info}`;
+        toast.innerHTML = `<span class="h-2 w-2 shrink-0 rounded-full ${dot[type] || dot.info}"></span><span>${escapeHtml(message)}</span>`;
+        container.appendChild(toast);
+        setTimeout(() => {
+          toast.style.opacity = '0';
+          toast.style.transition = 'opacity 0.25s ease';
+          setTimeout(() => toast.remove(), 260);
+        }, 3000);
+      }
+
+      // In-page Modal (Confirm or Prompt)
+      function openModal({ title, body, confirmText = 'Confirm', confirmDanger = false, showInput = false, inputValue = '' }) {
+        return new Promise((resolve) => {
+          modalResolve = resolve;
+          $('modalTitle').textContent = title;
+          $('modalBody').textContent = body;
+          $('modalConfirmBtn').textContent = confirmText;
+          $('modalConfirmBtn').className = confirmDanger
+            ? 'rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white hover:bg-rose-700 transition'
+            : 'rounded-xl bg-brand-600 px-4 py-2 text-xs font-bold text-white hover:bg-brand-700 transition';
+
+          if (showInput) {
+            $('modalInputWrap').classList.remove('hidden');
+            $('modalInput').value = inputValue;
+          } else {
+            $('modalInputWrap').classList.add('hidden');
+          }
+
+          $('modalOverlay').classList.remove('hidden');
+          $('modalOverlay').classList.add('flex');
+          if (showInput) {
+            setTimeout(() => $('modalInput').focus(), 40);
+          }
+        });
+      }
+
+      function closeModal(result) {
+        $('modalOverlay').classList.add('hidden');
+        $('modalOverlay').classList.remove('flex');
+        if (modalResolve) {
+          const fn = modalResolve;
+          modalResolve = null;
+          fn(result);
+        }
+      }
+
+      function fireConfetti() {
+        if (typeof window.confetti === 'function') {
+          window.confetti({
+            particleCount: 65,
+            spread: 68,
+            origin: { y: 0.65 },
+            colors: ['#b794f4', '#e9d8fd', '#fbbf24', '#805ad5'],
+          });
+        }
+      }
+
+      function populateGameSelects() {
+        const prevFilter = $('gameFilterSelect').value || '1';
+        const prevEntry = $('scoreGameSelect').value || '1';
+
+        const optionsHtml = Array.from({ length: TOTAL_GAMES }, (_, idx) => {
+          const num = idx + 1;
+          const label = getGameLabel(num);
+          const display = label === `Game ${num}` ? label : `G${num}: ${label}`;
+          return `<option value="${num}">${escapeHtml(display)}</option>`;
+        }).join('');
+
+        $('gameFilterSelect').innerHTML = optionsHtml;
+        $('scoreGameSelect').innerHTML = optionsHtml;
+        $('gameFilterSelect').value = prevFilter;
+        $('scoreGameSelect').value = prevEntry;
+      }
+
+      function buildQuickScorePills() {
+        const container = $('quickScorePills');
+        container.innerHTML = '';
+        for (let i = 0; i <= MAX_GAME_SCORE; i++) {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.dataset.score = String(i);
+          btn.textContent = String(i);
+          btn.className = 'quick-pill h-8 w-8 rounded-lg border border-brand-200 bg-brand-50 text-xs font-bold text-brand-800 hover:bg-brand-500 hover:text-white hover:border-brand-500 transition';
+          btn.addEventListener('click', () => {
+            $('scorePointsInput').value = String(i);
+            highlightSelectedPill();
+          });
+          container.appendChild(btn);
+        }
+      }
+
+      function highlightSelectedPill() {
+        const val = $('scorePointsInput').value;
+        document.querySelectorAll('.quick-pill').forEach((btn) => {
+          const active = val !== '' && btn.dataset.score === String(Number(val));
+          btn.className = active
+            ? 'quick-pill h-8 w-8 rounded-lg border border-brand-500 bg-brand-500 text-xs font-bold text-white shadow-sm transition'
+            : 'quick-pill h-8 w-8 rounded-lg border border-brand-200 bg-brand-50 text-xs font-bold text-brand-800 hover:bg-brand-500 hover:text-white hover:border-brand-500 transition';
+        });
+      }
+
+      function updateExistingScoreHint() {
+        const pid = $('scorePlayerSelect').value;
+        const g = $('scoreGameSelect').value;
+        if ($('viewPlayerPointsBtn')) {
+          $('viewPlayerPointsBtn').disabled = !pid;
+        }
+        if (pid && db.scores[pid] && db.scores[pid][g] !== undefined) {
+          $('existingScoreHint').textContent = `Current: ${db.scores[pid][g]}/10`;
+        } else {
+          $('existingScoreHint').textContent = '';
+        }
+      }
+
+      function pushUndoState() {
+        undoSnapshot = JSON.stringify(db);
+        $('undoBtn').disabled = false;
+      }
+
+      function renderStats() {
+        $('statPlayers').textContent = String(db.players.length);
+        let entryCount = 0;
+        let maxTotal = 0;
+        db.players.forEach((p) => {
+          entryCount += getPlayerGamesCount(p.id);
+          const t = getPlayerTotal(p.id);
+          if (t > maxTotal) maxTotal = t;
+        });
+        $('statEntries').textContent = String(entryCount);
+        $('statHigh').textContent = `${maxTotal} / ${MAX_TOTAL_SCORE}`;
+
+      }
+
+      function renderPodium() {
+        const isTotal = $('viewSelect').value === 'total';
+        const maxVal = isTotal ? MAX_TOTAL_SCORE : MAX_GAME_SCORE;
+        const top = getTrueRankedPlayers();
+
+        const slots = [
+          { el: $('podiumFirst'), player: top[0] },
+          { el: $('podiumSecond'), player: top[1] },
+          { el: $('podiumThird'), player: top[2] },
+        ];
+
+        slots.forEach(({ el, player }) => {
+          const nameEl = el.querySelector('.podium-name');
+          const scoreEl = el.querySelector('.podium-score');
+          const metaEl = el.querySelector('.podium-meta');
+          if (player) {
+            const val = getPlayerDisplayScore(player.id);
+            const played = getPlayerGamesCount(player.id);
+            nameEl.textContent = player.name;
+            scoreEl.textContent = `${val} / ${maxVal}`;
+            metaEl.textContent = isTotal ? `${played}/${TOTAL_GAMES} games` : `Total: ${getPlayerTotal(player.id)}`;
+          } else {
+            nameEl.textContent = '—';
+            scoreEl.textContent = `0 / ${maxVal}`;
+            metaEl.textContent = '';
+          }
+        });
+      }
+
+      function renderYAxis(isTotal) {
+        const ticks = isTotal ? [150, 120, 90, 60, 30, 0] : [10, 8, 6, 4, 2, 0];
+        $('yAxisLabels').innerHTML = ticks.map((t) => `<span>${t}</span>`).join('');
+      }
+
+      function renderChart(players, rankMap, isTotal, maxVal) {
+        const container = $('barsContainer');
+        if (!players.length) {
+          container.innerHTML = `
+            <div class="m-auto flex flex-col items-center justify-center text-center py-8 px-4">
+              <p class="text-sm font-bold text-brand-900">${db.players.length ? 'No players match your filter.' : 'No participants yet'}</p>
+              <p class="text-xs text-brand-700/60 mt-1">${db.players.length ? 'Try clearing the search box.' : 'Click "Add Players / Scores" above to get started.'}</p>
+            </div>`;
+          return;
+        }
+
+        container.innerHTML = players.map((p) => {
+          const val = getPlayerDisplayScore(p.id);
+          const rank = rankMap[p.id] || 0;
+          const pct = val > 0 ? Math.max(3, Math.min(100, (val / maxVal) * 100)) : 0;
+          const played = getPlayerGamesCount(p.id);
+          const total = getPlayerTotal(p.id);
+
+          let barGradient = 'from-brand-300 to-brand-500';
+          let badge = `#${rank}`;
+          if (rank === 1 && val > 0) {
+            barGradient = 'from-amber-300 to-amber-500';
+            badge = '1st Place';
+          } else if (rank === 2 && val > 0) {
+            barGradient = 'from-brand-400 to-brand-600';
+            badge = '2nd Place';
+          } else if (rank === 3 && val > 0) {
+            barGradient = 'from-violet-300 to-violet-500';
+            badge = '3rd Place';
+          }
+
+          return `
+            <div class="bar-col group relative flex flex-1 min-w-[56px] max-w-[110px] h-full flex-col items-center justify-end cursor-pointer" data-select-player="${escapeHtml(p.id)}">
+              <!-- Hover Tooltip -->
+              <div class="bar-tooltip absolute bottom-full mb-2 left-1/2 z-20 w-max rounded-xl bg-brand-950 px-3 py-2 text-[11px] text-white shadow-xl ring-1 ring-white/10">
+                <div class="font-bold">${escapeHtml(p.name)} · ${badge}</div>
+                <div class="text-brand-200 mt-0.5">${isTotal ? `Total: ${val}/${MAX_TOTAL_SCORE}` : `${escapeHtml(getGameLabel($('gameFilterSelect').value))}: ${val}/10`}</div>
+                <div class="text-brand-300/80">${played}/${TOTAL_GAMES} games · Overall ${total} pts</div>
+              </div>
+
+              <div class="relative flex h-full w-full items-end justify-center">
+                <div class="bar-fill relative w-full max-w-[46px] min-w-[22px] rounded-t-lg bg-gradient-to-b ${barGradient} shadow-sm" style="height: ${pct}%;">
+                  <span class="absolute -top-6 left-1/2 -translate-x-1/2 whitespace-nowrap text-xs sm:text-sm font-extrabold text-brand-950">
+                    ${val}
+                  </span>
+                </div>
+              </div>
+
+              <div class="absolute top-full mt-2 w-full text-center">
+                <div class="truncate text-xs font-bold text-brand-950 px-0.5" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</div>
+                <div class="text-[10px] font-semibold text-brand-600/70">#${rank}</div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function renderTable(players, rankMap, isTotal, maxVal) {
+        const tbody = $('tableBody');
+        if (!players.length) {
+          tbody.innerHTML = `
+            <tr>
+              <td colspan="6" class="py-10 text-center text-sm font-medium text-brand-700/60">
+                ${db.players.length ? 'No matching participants found.' : 'No participants added yet. Click "Add Players / Scores" to start.'}
+              </td>
+            </tr>`;
+          return;
+        }
+
+        tbody.innerHTML = players.map((p) => {
+          const val = getPlayerDisplayScore(p.id);
+          const rank = rankMap[p.id] || 0;
+          const played = getPlayerGamesCount(p.id);
+          const pct = Math.round((val / maxVal) * 100);
+          const rankBadge = rank === 1 && val > 0
+            ? '<span class="inline-flex items-center rounded-md bg-amber-100 px-2 py-0.5 text-xs font-extrabold text-amber-800">#1</span>'
+            : rank === 2 && val > 0
+              ? '<span class="inline-flex items-center rounded-md bg-brand-100 px-2 py-0.5 text-xs font-extrabold text-brand-800">#2</span>'
+              : rank === 3 && val > 0
+                ? '<span class="inline-flex items-center rounded-md bg-violet-100 px-2 py-0.5 text-xs font-extrabold text-violet-800">#3</span>'
+                : `<span class="text-xs font-bold text-brand-500">#${rank}</span>`;
+
+          return `
+            <tr class="hover:bg-brand-50/60 transition">
+              <td class="py-3 px-3">${rankBadge}</td>
+              <td class="py-3 px-3">
+                <button type="button" data-action="details" data-id="${escapeHtml(p.id)}" class="font-bold text-brand-950 hover:text-brand-600 hover:underline text-left transition">
+                  ${escapeHtml(p.name)}
+                </button>
+              </td>
+              <td class="py-3 px-3 w-48">
+                <div class="h-2 w-full overflow-hidden rounded-full bg-brand-100">
+                  <div class="h-full rounded-full bg-gradient-to-r from-brand-400 to-brand-600 transition-all duration-300" style="width: ${pct}%;"></div>
+                </div>
+              </td>
+              <td class="py-3 px-3 text-center text-xs font-semibold text-brand-700/75">${played} / ${TOTAL_GAMES}</td>
+              <td class="py-3 px-3 text-right font-extrabold text-brand-950">${val} <span class="text-xs font-medium text-brand-400">/ ${maxVal}</span></td>
+              <td class="py-3 px-3 text-right hide-in-projector">
+                <div class="inline-flex items-center gap-1">
+                  <button type="button" data-action="details" data-id="${escapeHtml(p.id)}" class="rounded-lg border border-brand-200 bg-white px-2.5 py-1 text-[11px] font-bold text-brand-800 hover:bg-brand-50 transition">
+                    Points
+                  </button>
+                  <button type="button" data-action="score" data-id="${escapeHtml(p.id)}" class="rounded-lg bg-brand-50 px-2.5 py-1 text-[11px] font-bold text-brand-700 hover:bg-brand-100 transition">
+                    + Score
+                  </button>
+                  ${adminUnlocked ? `
+                  <button type="button" data-action="rename" data-id="${escapeHtml(p.id)}" class="rounded-lg p-1.5 text-brand-600 hover:bg-brand-50 hover:text-brand-900 transition" title="Rename participant">
+                    <i data-lucide="pencil" class="h-3.5 w-3.5"></i>
+                  </button>
+                  <button type="button" data-action="delete" data-id="${escapeHtml(p.id)}" class="rounded-lg p-1.5 text-rose-500 hover:bg-rose-50 transition" title="Remove participant">
+                    <i data-lucide="trash-2" class="h-3.5 w-3.5"></i>
+                  </button>` : ''}
+                </div>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function renderPlayerSelect(autoSelectMatch = false) {
+        const sel = $('scorePlayerSelect');
+        const searchInp = $('scorePlayerSearchInput');
+        const clearBtn = $('clearScorePlayerSearchBtn');
+        const query = searchInp ? searchInp.value.trim().toLowerCase() : '';
+        if (clearBtn) {
+          clearBtn.classList.toggle('hidden', !query);
+        }
+
+        const current = sel.value;
+        const filtered = db.players.filter((p) => !query || p.name.toLowerCase().includes(query));
+        const placeholder = query
+          ? (filtered.length ? `Choose participant (${filtered.length} found)...` : 'No matching participants')
+          : 'Choose participant...';
+
+        sel.innerHTML = `<option value="">${placeholder}</option>` +
+          filtered.map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)}</option>`).join('');
+
+        if (autoSelectMatch && query) {
+          const exact = filtered.find((p) => p.name.toLowerCase() === query);
+          if (exact) {
+            sel.value = exact.id;
+          } else if (filtered.length === 1) {
+            sel.value = filtered[0].id;
+          } else if (filtered.some((p) => p.id === current)) {
+            sel.value = current;
+          }
+        } else if (filtered.some((p) => p.id === current)) {
+          sel.value = current;
+        }
+        updateExistingScoreHint();
+      }
+
+      function render() {
+        const isTotal = $('viewSelect').value === 'total';
+        const maxVal = isTotal ? MAX_TOTAL_SCORE : MAX_GAME_SCORE;
+
+        $('gameFilterWrap').classList.toggle('hidden', isTotal);
+        $('gameFilterWrap').classList.toggle('flex', !isTotal);
+
+        const activeGameNum = $('gameFilterSelect').value;
+        $('chartCaption').textContent = isTotal
+          ? `Participant total scores out of ${MAX_TOTAL_SCORE} across ${TOTAL_GAMES} mini-games`
+          : `Scores for ${getGameLabel(activeGameNum)} (out of ${MAX_GAME_SCORE})`;
+
+        const rankMap = getRankMap();
+        const players = getFilteredSortedPlayers();
+
+        syncAdminUI();
+        renderStats();
+        renderPodium();
+        renderYAxis(isTotal);
+        renderChart(players, rankMap, isTotal, maxVal);
+        renderTable(players, rankMap, isTotal, maxVal);
+        renderPlayerSelect();
+      }
+
+      // Actions
+      function syncAdminUI() {
+        const lockedEl = $('participantAdminLocked');
+        const unlockedEl = $('participantAdminUnlocked');
+        if (lockedEl && unlockedEl) {
+          lockedEl.classList.toggle('hidden', adminUnlocked);
+          lockedEl.classList.toggle('flex', !adminUnlocked);
+          unlockedEl.classList.toggle('hidden', !adminUnlocked);
+          unlockedEl.classList.toggle('flex', adminUnlocked);
+        }
+      }
+
+      function addParticipant() {
+        if (!adminUnlocked) {
+          showToast('Only the admin can add participants.', 'error');
+          return;
+        }
+        const name = $('newPlayerInput').value.trim();
+        if (!name) {
+          showToast('Type a participant name first.', 'error');
+          return;
+        }
+        if (db.players.some((p) => p.name.toLowerCase() === name.toLowerCase())) {
+          showToast(`"${name}" is already on the leaderboard.`, 'error');
+          return;
+        }
+        pushUndoState();
+        const id = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : `p-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+        db.players.push({ id, name });
+        db.isDemo = false;
+        saveToStorage();
+        $('newPlayerInput').value = '';
+        $('scorePlayerSearchInput').value = '';
+        render();
+        $('scorePlayerSelect').value = id;
+        updateExistingScoreHint();
+        showToast(`${name} joined Funfinity.`, 'success');
+      }
+
+      async function saveScore() {
+        const pid = $('scorePlayerSelect').value;
+        const g = $('scoreGameSelect').value;
+        const raw = $('scorePointsInput').value.trim();
+
+        if (!pid) {
+          showToast('Choose a participant first.', 'error');
+          return;
+        }
+        const num = Number(raw);
+        if (raw === '' || !Number.isInteger(num) || num < 0 || num > MAX_GAME_SCORE) {
+          showToast('Enter a whole number from 0 to 10.', 'error');
+          return;
+        }
+
+        const player = db.players.find((p) => p.id === pid);
+        if (!player) return;
+
+        const existing = db.scores[pid]?.[g];
+        if (existing !== undefined) {
+          const ok = await openModal({
+            title: 'Replace Existing Score?',
+            body: `${player.name} already has ${existing}/10 in ${getGameLabel(g)}. Replace it with ${num}/10?`,
+            confirmText: 'Replace Score',
+          });
+          if (!ok) return;
+        }
+
+        const prevLeaderId = getTrueRankedPlayers()[0]?.id || null;
+        pushUndoState();
+        if (!db.scores[pid]) db.scores[pid] = {};
+        db.scores[pid][g] = num;
+        db.isDemo = false;
+        saveToStorage();
+        $('scorePointsInput').value = '';
+        highlightSelectedPill();
+        render();
+
+        const newLeaderId = getTrueRankedPlayers()[0]?.id || null;
+        if (num === MAX_GAME_SCORE || (newLeaderId && newLeaderId !== prevLeaderId)) {
+          fireConfetti();
+        }
+        showToast(`Saved ${num}/10 for ${player.name} (${getGameLabel(g)}).`, 'success');
+      }
+
+      function toggleProjector(forceState) {
+        const entering = typeof forceState === 'boolean'
+          ? forceState
+          : !document.body.classList.contains('projector-mode');
+
+        document.body.classList.toggle('projector-mode', entering);
+        if (entering) {
+          if (document.documentElement.requestFullscreen) {
+            document.documentElement.requestFullscreen().catch(() => {});
+          }
+          showToast('Projector mode active — press Esc to exit.', 'info');
+        } else {
+          if (document.fullscreenElement && document.exitFullscreen) {
+            document.exitFullscreen().catch(() => {});
+          }
+        }
+      }
+
+      function renderGamesModalState() {
+        const list = $('gamesModalList');
+        list.innerHTML = Array.from({ length: TOTAL_GAMES }, (_, idx) => {
+          const num = idx + 1;
+          return `
+            <div class="flex items-center gap-2 rounded-xl border border-brand-200 bg-brand-50/50 px-3 py-2">
+              <span class="w-8 shrink-0 text-xs font-extrabold text-brand-600">#${num}</span>
+              <input
+                type="text"
+                maxlength="32"
+                data-game-num="${num}"
+                value="${escapeHtml(getGameLabel(num))}"
+                ${adminUnlocked ? '' : 'disabled'}
+                class="game-name-input min-w-0 flex-1 rounded-lg border border-brand-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-brand-950 focus:border-brand-500 focus:outline-none disabled:bg-brand-50/60 disabled:text-brand-700/70 disabled:cursor-not-allowed"
+              />
+            </div>`;
+        }).join('');
+        $('gamesAdminGate').classList.toggle('hidden', adminUnlocked);
+        $('resetGameNamesBtn').disabled = !adminUnlocked;
+        $('gamesModalSaveBtn').disabled = !adminUnlocked;
+      }
+
+      function openGamesModal() {
+        $('gamesAdminPinInput').value = '';
+        $('gamesAdminStatus').textContent = '';
+        renderGamesModalState();
+        $('gamesModalOverlay').classList.remove('hidden');
+        $('gamesModalOverlay').classList.add('flex');
+        if (!adminUnlocked) {
+          setTimeout(() => $('gamesAdminPinInput').focus(), 40);
+        }
+      }
+
+      function closeGamesModal() {
+        $('gamesModalOverlay').classList.add('hidden');
+        $('gamesModalOverlay').classList.remove('flex');
+      }
+
+      function renderPlayerDetailsModal(pid) {
+        const player = db.players.find((p) => p.id === pid);
+        if (!player) return;
+
+        const rankMap = getRankMap();
+        const rank = rankMap[player.id] || 0;
+        const total = getPlayerTotal(player.id);
+        const played = getPlayerGamesCount(player.id);
+        const avg = played > 0 ? (total / played).toFixed(1) : '0.0';
+
+        $('detailsPlayerName').textContent = player.name;
+        $('detailsPlayerRankBadge').textContent = `#${rank}`;
+        $('detailsTotalScore').textContent = `${total} / ${MAX_TOTAL_SCORE}`;
+        $('detailsGamesPlayed').textContent = `${played} / ${TOTAL_GAMES}`;
+        $('detailsAvgScore').textContent = `${avg} / ${MAX_GAME_SCORE}`;
+
+        const selectEl = $('detailsPlayerSelect');
+        selectEl.innerHTML = getTrueRankedPlayers()
+          .map((p) => `<option value="${escapeHtml(p.id)}">${escapeHtml(p.name)} (${getPlayerTotal(p.id)} pts)</option>`)
+          .join('');
+        selectEl.value = player.id;
+
+        const scoresMap = db.scores[player.id] || {};
+        $('detailsGamesList').innerHTML = Array.from({ length: TOTAL_GAMES }, (_, idx) => {
+          const num = idx + 1;
+          const label = getGameLabel(num);
+          const rawVal = scoresMap[num];
+          const hasScore = rawVal !== undefined && rawVal !== null && rawVal !== '';
+          const pts = hasScore ? Number(rawVal) : null;
+          const pct = hasScore ? Math.round((pts / MAX_GAME_SCORE) * 100) : 0;
+
+          const badgeClass = !hasScore
+            ? 'bg-slate-100 text-slate-400'
+            : pts === MAX_GAME_SCORE
+              ? 'bg-amber-100 text-amber-800 ring-1 ring-amber-300'
+              : 'bg-brand-100 text-brand-900';
+
+          return `
+            <div class="flex items-center justify-between gap-3 py-2.5">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2">
+                  <span class="w-7 shrink-0 text-[11px] font-extrabold text-brand-500">#${num}</span>
+                  <span class="truncate text-xs sm:text-sm font-bold text-brand-950">${escapeHtml(label)}</span>
+                </div>
+                <div class="mt-1.5 ml-9 h-1.5 w-32 sm:w-44 overflow-hidden rounded-full bg-brand-100">
+                  <div class="h-full rounded-full ${pts === MAX_GAME_SCORE ? 'bg-amber-500' : 'bg-brand-500'}" style="width: ${pct}%;"></div>
+                </div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                <span class="inline-flex min-w-[68px] justify-center rounded-lg px-2.5 py-1 text-xs font-extrabold ${badgeClass}">
+                  ${hasScore ? `${pts} / ${MAX_GAME_SCORE}` : '—'}
+                </span>
+                <button
+                  type="button"
+                  data-edit-player="${escapeHtml(player.id)}"
+                  data-edit-game="${num}"
+                  class="rounded-lg border border-brand-200 bg-white px-2 py-1 text-[11px] font-bold text-brand-700 hover:bg-brand-50 transition"
+                >
+                  ${hasScore ? 'Edit' : 'Add'}
+                </button>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      function openPlayerDetailsModal(pid) {
+        if (!pid) return;
+        renderPlayerDetailsModal(pid);
+        $('playerDetailsModalOverlay').classList.remove('hidden');
+        $('playerDetailsModalOverlay').classList.add('flex');
+      }
+
+      function closePlayerDetailsModal() {
+        $('playerDetailsModalOverlay').classList.add('hidden');
+        $('playerDetailsModalOverlay').classList.remove('flex');
+      }
+
+      function exportBackupJson() {
+        const payload = JSON.stringify(db, null, 2);
+        const blob = new Blob([payload], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'funfinity-scores.json';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('Backup downloaded (funfinity-scores.json).', 'success');
+      }
+
+      function exportCsv() {
+        const ranked = getTrueRankedPlayers();
+        const rankMap = getRankMap();
+        const headers = ['Rank', 'Participant', 'Total Score', 'Games Played'];
+        for (let i = 1; i <= TOTAL_GAMES; i++) headers.push(getGameLabel(i));
+
+        const rows = ranked.map((p) => {
+          const cols = [rankMap[p.id], p.name, getPlayerTotal(p.id), getPlayerGamesCount(p.id)];
+          for (let i = 1; i <= TOTAL_GAMES; i++) {
+            const v = db.scores[p.id]?.[i];
+            cols.push(v !== undefined ? v : '');
+          }
+          return cols.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',');
+        });
+
+        const csv = [headers.map((h) => `"${h.replace(/"/g, '""')}"`).join(','), ...rows].join('\n');
+        const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'funfinity-leaderboard.csv';
+        a.click();
+        URL.revokeObjectURL(url);
+        showToast('CSV exported (funfinity-leaderboard.csv).', 'success');
+      }
+
+      function initEvents() {
+        $('viewSelect').addEventListener('change', render);
+        $('sortSelect').addEventListener('change', render);
+        $('gameFilterSelect').addEventListener('change', render);
+        $('searchInput').addEventListener('input', render);
+
+        $('toggleEntryBtn').addEventListener('click', () => {
+          $('entryPanel').classList.toggle('hidden');
+          if (!$('entryPanel').classList.contains('hidden')) {
+            $('newPlayerInput').focus();
+          }
+        });
+        $('closeEntryBtn').addEventListener('click', () => $('entryPanel').classList.add('hidden'));
+
+        $('addPlayerBtn').addEventListener('click', addParticipant);
+        $('newPlayerInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') addParticipant();
+        });
+
+        $('scorePlayerSearchInput').addEventListener('input', () => renderPlayerSelect(true));
+        $('clearScorePlayerSearchBtn').addEventListener('click', () => {
+          $('scorePlayerSearchInput').value = '';
+          renderPlayerSelect(false);
+          $('scorePlayerSearchInput').focus();
+        });
+        $('scorePlayerSelect').addEventListener('change', updateExistingScoreHint);
+        $('scoreGameSelect').addEventListener('change', updateExistingScoreHint);
+        $('scorePointsInput').addEventListener('input', highlightSelectedPill);
+        $('scorePointsInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') saveScore();
+        });
+        $('saveScoreBtn').addEventListener('click', saveScore);
+
+        $('undoBtn').addEventListener('click', () => {
+          if (!undoSnapshot) return;
+          db = JSON.parse(undoSnapshot);
+          undoSnapshot = null;
+          $('undoBtn').disabled = true;
+          saveToStorage();
+          populateGameSelects();
+          render();
+          showToast('Last change undone.', 'info');
+        });
+
+        // View tabs
+        $('tabChartBtn').addEventListener('click', () => {
+          activeTab = 'chart';
+          $('chartView').classList.remove('hidden');
+          $('tableView').classList.add('hidden');
+          $('tabChartBtn').className = 'inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-brand-950 shadow-sm transition';
+          $('tabTableBtn').className = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:text-brand-950 transition';
+        });
+
+        $('tabTableBtn').addEventListener('click', () => {
+          activeTab = 'table';
+          $('tableView').classList.remove('hidden');
+          $('chartView').classList.add('hidden');
+          $('tabTableBtn').className = 'inline-flex items-center gap-1.5 rounded-lg bg-white px-3 py-1.5 text-xs font-bold text-brand-950 shadow-sm transition';
+          $('tabChartBtn').className = 'inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold text-brand-700 hover:text-brand-950 transition';
+        });
+
+        // Clicking a bar opens score panel with that player selected
+        $('barsContainer').addEventListener('click', (e) => {
+          if (isTvStreamMode || document.body.classList.contains('projector-mode')) return;
+          const col = e.target.closest('[data-select-player]');
+          if (!col) return;
+          const pid = col.getAttribute('data-select-player');
+          $('entryPanel').classList.remove('hidden');
+          $('scorePlayerSearchInput').value = '';
+          renderPlayerSelect(false);
+          $('scorePlayerSelect').value = pid;
+          updateExistingScoreHint();
+          $('scorePointsInput').focus();
+        });
+
+        // Table row actions
+        $('tableBody').addEventListener('click', async (e) => {
+          const btn = e.target.closest('button[data-action]');
+          if (!btn) return;
+          const action = btn.dataset.action;
+          const id = btn.dataset.id;
+          const player = db.players.find((p) => p.id === id);
+          if (!player) return;
+
+          if (action === 'details') {
+            openPlayerDetailsModal(id);
+          } else if (action === 'score') {
+            $('entryPanel').classList.remove('hidden');
+            $('scorePlayerSearchInput').value = '';
+            renderPlayerSelect(false);
+            $('scorePlayerSelect').value = id;
+            updateExistingScoreHint();
+            $('scorePointsInput').focus();
+            $('entryPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+          } else if (action === 'rename') {
+            if (!adminUnlocked) {
+              showToast('Only the admin can rename participants.', 'error');
+              return;
+            }
+            const newName = await openModal({
+              title: 'Rename Participant',
+              body: `Enter a new name for ${player.name}:`,
+              confirmText: 'Save Name',
+              showInput: true,
+              inputValue: player.name,
+            });
+            if (typeof newName === 'string' && newName.trim()) {
+              const trimmed = newName.trim();
+              if (db.players.some((p) => p.id !== id && p.name.toLowerCase() === trimmed.toLowerCase())) {
+                showToast(`"${trimmed}" already exists.`, 'error');
+                return;
+              }
+              pushUndoState();
+              player.name = trimmed;
+              saveToStorage();
+              render();
+              showToast(`Renamed to ${trimmed}.`, 'success');
+            }
+          } else if (action === 'delete') {
+            if (!adminUnlocked) {
+              showToast('Only the admin can remove participants.', 'error');
+              return;
+            }
+            const ok = await openModal({
+              title: 'Remove Participant?',
+              body: `Remove "${player.name}" and all their recorded scores from Funfinity?`,
+              confirmText: 'Remove',
+              confirmDanger: true,
+            });
+            if (!ok) return;
+            pushUndoState();
+            db.players = db.players.filter((p) => p.id !== id);
+            delete db.scores[id];
+            saveToStorage();
+            render();
+            showToast(`Removed ${player.name}.`, 'info');
+          }
+        });
+
+        // Data management
+
+        $('resetScoresBtn').addEventListener('click', async () => {
+          const ok = await openModal({
+            title: 'Reset All Scores?',
+            body: 'This clears all mini-game points while keeping your participant names.',
+            confirmText: 'Reset Scores',
+            confirmDanger: true,
+          });
+          if (!ok) return;
+          pushUndoState();
+          db.scores = {};
+          db.isDemo = false;
+          saveToStorage();
+          render();
+          showToast('All scores reset to 0.', 'info');
+        });
+
+        $('clearAllBtn').addEventListener('click', async () => {
+          const ok = await openModal({
+            title: 'Clear Everything?',
+            body: 'Remove all participants and all scores to start a brand-new Funfinity event?',
+            confirmText: 'Clear All',
+            confirmDanger: true,
+          });
+          if (!ok) return;
+          pushUndoState();
+          db = { isDemo: false, players: [], scores: {}, gameNames: { ...DEFAULT_GAME_NAMES } };
+          saveToStorage();
+          populateGameSelects();
+          render();
+          showToast('Board cleared.', 'info');
+        });
+
+        // Projector mode
+        $('projectorBtn').addEventListener('click', () => toggleProjector(true));
+        $('exitProjectorBtn').addEventListener('click', () => toggleProjector(false));
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            if (!$('modalOverlay').classList.contains('hidden')) {
+              closeModal(false);
+            } else if (!$('gamesModalOverlay').classList.contains('hidden')) {
+              closeGamesModal();
+            } else if (!$('playerDetailsModalOverlay').classList.contains('hidden')) {
+              closePlayerDetailsModal();
+            } else if (document.body.classList.contains('projector-mode')) {
+              toggleProjector(false);
+            }
+          }
+        });
+        document.addEventListener('fullscreenchange', () => {
+          if (!document.fullscreenElement && document.body.classList.contains('projector-mode')) {
+            document.body.classList.remove('projector-mode');
+          }
+        });
+
+        // Backup, Restore, CSV
+        $('backupBtn').addEventListener('click', exportBackupJson);
+        $('exportCsvBtn').addEventListener('click', exportCsv);
+        $('restoreBtn').addEventListener('click', () => $('restoreFileInput').click());
+        $('restoreFileInput').addEventListener('change', async (e) => {
+          const file = e.target.files?.[0];
+          if (!file) return;
+          try {
+            const text = await file.text();
+            const parsed = JSON.parse(text);
+            if (!Array.isArray(parsed.players) || !parsed.scores || typeof parsed.scores !== 'object') {
+              throw new Error('Invalid format');
+            }
+            const ok = await openModal({
+              title: 'Restore Backup?',
+              body: `Replace current data with ${parsed.players.length} participants from "${file.name}"?`,
+              confirmText: 'Restore',
+            });
+            if (ok) {
+              pushUndoState();
+              db = {
+                isDemo: false,
+                players: parsed.players,
+                scores: parsed.scores,
+                gameNames: { ...DEFAULT_GAME_NAMES, ...(parsed.gameNames || {}) },
+              };
+              saveToStorage();
+              populateGameSelects();
+              render();
+              showToast('Backup restored successfully.', 'success');
+            }
+          } catch (err) {
+            showToast('Invalid JSON backup file.', 'error');
+          }
+          e.target.value = '';
+        });
+
+        // Modal controls
+        $('modalCloseBtn').addEventListener('click', () => closeModal(false));
+        $('modalCancelBtn').addEventListener('click', () => closeModal(false));
+        $('modalConfirmBtn').addEventListener('click', () => {
+          const isInput = !$('modalInputWrap').classList.contains('hidden');
+          closeModal(isInput ? $('modalInput').value : true);
+        });
+        $('modalInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') closeModal($('modalInput').value);
+        });
+
+        // Games modal controls
+        $('manageGamesBtn').addEventListener('click', openGamesModal);
+        $('viewPlayerPointsBtn').addEventListener('click', () => {
+          const pid = $('scorePlayerSelect').value;
+          if (pid) openPlayerDetailsModal(pid);
+        });
+        $('detailsModalCloseBtn').addEventListener('click', closePlayerDetailsModal);
+        $('detailsModalDoneBtn').addEventListener('click', closePlayerDetailsModal);
+        $('detailsPlayerSelect').addEventListener('change', (e) => {
+          renderPlayerDetailsModal(e.target.value);
+        });
+        $('detailsGamesList').addEventListener('click', (e) => {
+          const btn = e.target.closest('button[data-edit-game]');
+          if (!btn) return;
+          const pid = btn.getAttribute('data-edit-player');
+          const gNum = btn.getAttribute('data-edit-game');
+          closePlayerDetailsModal();
+          $('entryPanel').classList.remove('hidden');
+          $('scorePlayerSearchInput').value = '';
+          renderPlayerSelect(false);
+          $('scorePlayerSelect').value = pid;
+          $('scoreGameSelect').value = gNum;
+          updateExistingScoreHint();
+          $('scorePointsInput').focus();
+          $('entryPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        });
+
+        $('gamesModalCloseBtn').addEventListener('click', closeGamesModal);
+        $('gamesModalCancelBtn').addEventListener('click', closeGamesModal);
+        $('resetGameNamesBtn').addEventListener('click', () => {
+          document.querySelectorAll('.game-name-input').forEach((inp) => {
+            inp.value = `Game ${inp.dataset.gameNum}`;
+          });
+        });
+        const tryUnlockGamesAdmin = () => {
+          const entered = $('gamesAdminPinInput').value.trim();
+          if (entered === getAdminPin()) {
+            adminUnlocked = true;
+            $('gamesAdminStatus').textContent = '';
+            renderGamesModalState();
+            render();
+            showToast('Admin editing unlocked.', 'success');
+          } else {
+            $('gamesAdminStatus').textContent = 'Incorrect Admin PIN';
+            $('gamesAdminStatus').className = 'text-xs font-bold text-rose-600';
+            $('gamesAdminPinInput').select();
+          }
+        };
+        $('unlockGamesAdminBtn').addEventListener('click', tryUnlockGamesAdmin);
+
+        const tryUnlockEntryAdmin = () => {
+          const entered = $('entryAdminPinInput').value.trim();
+          if (entered === getAdminPin()) {
+            adminUnlocked = true;
+            $('entryAdminPinInput').value = '';
+            render();
+            if (window.lucide) window.lucide.createIcons();
+            $('newPlayerInput').focus();
+            showToast('Admin participant controls unlocked.', 'success');
+          } else {
+            showToast('Incorrect Admin PIN.', 'error');
+            $('entryAdminPinInput').select();
+          }
+        };
+        $('unlockEntryAdminBtn').addEventListener('click', tryUnlockEntryAdmin);
+        $('entryAdminPinInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') tryUnlockEntryAdmin();
+        });
+        $('gamesAdminPinInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') tryUnlockGamesAdmin();
+        });
+
+        $('gamesModalSaveBtn').addEventListener('click', () => {
+          if (!adminUnlocked) return;
+          const updated = { ...DEFAULT_GAME_NAMES };
+          document.querySelectorAll('.game-name-input').forEach((inp) => {
+            const num = inp.dataset.gameNum;
+            updated[num] = inp.value.trim() || `Game ${num}`;
+          });
+          pushUndoState();
+          db.gameNames = updated;
+          saveToStorage();
+          populateGameSelects();
+          render();
+          closeGamesModal();
+          showToast('Mini-game names updated.', 'success');
+        });
+      }
+
+      function getMemberPin() {
+        try {
+          const saved = localStorage.getItem(PIN_STORAGE_KEY);
+          if (saved && saved.length >= 4) return saved;
+        } catch (err) {}
+        return DEFAULT_PIN;
+      }
+
+      function setMemberPin(newPin) {
+        try {
+          localStorage.setItem(PIN_STORAGE_KEY, newPin);
+        } catch (err) {}
+      }
+
+      function getAdminPin() {
+        try {
+          const saved = localStorage.getItem(ADMIN_PIN_STORAGE_KEY);
+          if (saved && saved.length >= 4) return saved;
+        } catch (err) {}
+        return DEFAULT_ADMIN_PIN;
+      }
+
+      function setAdminPin(newPin) {
+        try {
+          localStorage.setItem(ADMIN_PIN_STORAGE_KEY, newPin);
+        } catch (err) {}
+      }
+
+      function isSessionUnlocked() {
+        try {
+          return sessionStorage.getItem(SESSION_UNLOCK_KEY) === '1';
+        } catch (err) {
+          return false;
+        }
+      }
+
+      function setSessionUnlocked(flag) {
+        try {
+          if (flag) sessionStorage.setItem(SESSION_UNLOCK_KEY, '1');
+          else sessionStorage.removeItem(SESSION_UNLOCK_KEY);
+        } catch (err) {}
+      }
+
+      function unlockApp() {
+        setSessionUnlocked(true);
+        $('pinGateOverlay').classList.add('hidden');
+        $('appShell').classList.remove('hidden');
+        $('pinGateError').classList.add('hidden');
+        $('pinGateInput').value = '';
+        if (db.players.length === 0) {
+          $('entryPanel').classList.remove('hidden');
+        }
+        render();
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function lockApp() {
+        adminUnlocked = false;
+        setSessionUnlocked(false);
+        if (document.body.classList.contains('projector-mode')) {
+          toggleProjector(false);
+        }
+        $('appShell').classList.add('hidden');
+        $('pinGateOverlay').classList.remove('hidden');
+        $('pinGateError').classList.add('hidden');
+        $('pinGateInput').value = '';
+        setTimeout(() => $('pinGateInput').focus(), 40);
+      }
+
+      function initPinEvents() {
+        $('pinGateForm').addEventListener('submit', (e) => {
+          e.preventDefault();
+          const entered = $('pinGateInput').value.trim();
+          if (entered === getMemberPin()) {
+            unlockApp();
+            showToast('Welcome to Funfinity!', 'success');
+          } else {
+            $('pinGateError').textContent = 'Incorrect PIN. Please try again.';
+            $('pinGateError').classList.remove('hidden');
+            const card = $('pinGateCard');
+            card.classList.remove('shake-anim');
+            void card.offsetWidth;
+            card.classList.add('shake-anim');
+            $('pinGateInput').select();
+          }
+        });
+
+        $('togglePinVisibilityBtn').addEventListener('click', () => {
+          const inp = $('pinGateInput');
+          const showing = inp.type === 'text';
+          inp.type = showing ? 'password' : 'text';
+        });
+
+        $('lockAppBtn').addEventListener('click', () => {
+          lockApp();
+          showToast('Funfinity locked.', 'info');
+        });
+
+        $('changePinBtn').addEventListener('click', () => {
+          $('currentPinInput').value = '';
+          $('newPinInput').value = '';
+          $('pinModalError').classList.add('hidden');
+          $('pinModalOverlay').classList.remove('hidden');
+          $('pinModalOverlay').classList.add('flex');
+          setTimeout(() => $('currentPinInput').focus(), 40);
+        });
+
+        const closePinModal = () => {
+          $('pinModalOverlay').classList.add('hidden');
+          $('pinModalOverlay').classList.remove('flex');
+        };
+        $('pinModalCloseBtn').addEventListener('click', closePinModal);
+        $('pinModalCancelBtn').addEventListener('click', closePinModal);
+        $('pinModalSaveBtn').addEventListener('click', () => {
+          const mode = $('pinTypeSelect').value;
+          const cur = $('currentPinInput').value.trim();
+          const nxt = $('newPinInput').value.trim();
+          if (cur !== getAdminPin()) {
+            $('pinModalError').textContent = 'Admin PIN is incorrect.';
+            $('pinModalError').classList.remove('hidden');
+            return;
+          }
+          if (nxt.length < 4 || nxt.length > 12) {
+            $('pinModalError').textContent = 'New PIN must be 4 to 12 characters.';
+            $('pinModalError').classList.remove('hidden');
+            return;
+          }
+          if (mode === 'admin') {
+            setAdminPin(nxt);
+            showToast('Admin PIN updated.', 'success');
+          } else {
+            setMemberPin(nxt);
+            showToast('Member PIN updated.', 'success');
+          }
+          closePinModal();
+        });
+      }
+
+      function initSyncEvents() {
+        const closeSyncModal = () => {
+          $('syncModalOverlay').classList.add('hidden');
+          $('syncModalOverlay').classList.remove('flex');
+        };
+
+        $('syncBtn').addEventListener('click', () => {
+          $('syncUrlInput').value = syncConfig.url || '';
+          $('syncRoomInput').value = syncConfig.room || 'funfinity-event';
+          $('syncModalStatus').classList.add('hidden');
+          $('syncModalOverlay').classList.remove('hidden');
+          $('syncModalOverlay').classList.add('flex');
+        });
+        $('syncModalCloseBtn').addEventListener('click', closeSyncModal);
+
+        $('saveSyncBtn').addEventListener('click', async () => {
+          const cleanUrl = normalizeSyncUrl($('syncUrlInput').value);
+          const room = $('syncRoomInput').value.trim().replace(/[^a-zA-Z0-9_-]/g, '') || 'funfinity-event';
+          if (!cleanUrl) {
+            $('syncModalStatus').textContent = 'Enter a valid https:// database URL.';
+            $('syncModalStatus').className = 'text-xs font-bold text-rose-600';
+            $('syncModalStatus').classList.remove('hidden');
+            return;
+          }
+          syncConfig = { url: cleanUrl, room };
+          try {
+            localStorage.setItem(SYNC_CONFIG_KEY, JSON.stringify(syncConfig));
+          } catch (err) {}
+          await pullFromCloud(true);
+          startSyncPolling();
+          closeSyncModal();
+          showToast('Multi-device sync enabled!', 'success');
+        });
+
+        $('disableSyncBtn').addEventListener('click', () => {
+          syncConfig = { url: '', room: 'funfinity-event' };
+          try {
+            localStorage.removeItem(SYNC_CONFIG_KEY);
+          } catch (err) {}
+          startSyncPolling();
+          closeSyncModal();
+          showToast('Switched to local-only mode.', 'info');
+        });
+
+        $('copySyncLinkBtn').addEventListener('click', () => {
+          const cleanUrl = normalizeSyncUrl($('syncUrlInput').value || syncConfig.url);
+          const room = ($('syncRoomInput').value || syncConfig.room || 'funfinity-event').trim();
+          if (!cleanUrl) {
+            showToast('Enter and save a database URL first.', 'error');
+            return;
+          }
+          const baseHref = window.location.href.split('?')[0];
+          const shareUrl = `${baseHref}?sync=${encodeURIComponent(cleanUrl)}&room=${encodeURIComponent(room)}`;
+          if (navigator.clipboard && navigator.clipboard.writeText) {
+            navigator.clipboard.writeText(shareUrl).then(() => {
+              showToast('Shareable sync link copied!', 'success');
+            }).catch(() => {
+              showToast('Copy failed — copy the URL from your address bar.', 'info');
+            });
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = shareUrl;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+            showToast('Shareable sync link copied!', 'success');
+          }
+        });
+      }
+
+      function buildTvStreamUrl() {
+        const baseHref = window.location.href.split('?')[0];
+        const params = new URLSearchParams();
+        params.set('tv', '1');
+        if (syncConfig.url) {
+          params.set('sync', syncConfig.url);
+          params.set('room', syncConfig.room || 'funfinity-event');
+        }
+        return `${baseHref}?${params.toString()}`;
+      }
+
+      function copyTextToClipboard(text, successMsg) {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(() => {
+            showToast(successMsg, 'success');
+          }).catch(() => {
+            showToast('Copy failed — copy the URL from your address bar.', 'info');
+          });
+        } else {
+          const ta = document.createElement('textarea');
+          ta.value = text;
+          document.body.appendChild(ta);
+          ta.select();
+          document.execCommand('copy');
+          ta.remove();
+          showToast(successMsg, 'success');
+        }
+      }
+
+      // Initialize app
+      loadSyncConfig();
+      loadFromStorage();
+      populateGameSelects();
+      buildQuickScorePills();
+      initEvents();
+      initPinEvents();
+      initSyncEvents();
+
+      $('tvLinkBtn').addEventListener('click', () => {
+        copyTextToClipboard(
+          buildTvStreamUrl(),
+          syncConfig.url
+            ? 'TV Livestream link copied (synced across devices)!'
+            : 'TV Livestream link copied (works on this browser or add Sync for other devices)!'
+        );
+      });
+
+      // Live auto-update across tabs on the same browser/computer
+      window.addEventListener('storage', (e) => {
+        if (e.key === STORAGE_KEY) {
+          loadFromStorage();
+          populateGameSelects();
+          render();
+        }
+      });
+
+      // Re-sync when navigating back (bfcache) or returning to the tab
+      window.addEventListener('pageshow', () => {
+        loadFromStorage();
+        populateGameSelects();
+        render();
+        if (syncConfig.url) pullFromCloud(false);
+      });
+
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+          loadFromStorage();
+          render();
+          if (syncConfig.url) pullFromCloud(false);
+        }
+      });
+
+      window.addEventListener('pagehide', () => {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
+        } catch (err) {}
+        if (syncConfig.url) pushToCloud();
+      });
+
+      startSyncPolling();
+      if (isTvStreamMode) {
+        document.body.classList.add('tv-stream-mode');
+        $('pinGateOverlay').classList.add('hidden');
+        $('appShell').classList.remove('hidden');
+        render();
+      } else if (isSessionUnlocked()) {
+        unlockApp();
+      } else {
+        setTimeout(() => $('pinGateInput').focus(), 50);
+      }
+      if (window.lucide) {
+        window.lucide.createIcons();
+      }
+    })();
+  </script>
+</body>
+</html>
