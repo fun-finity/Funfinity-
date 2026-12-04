@@ -505,7 +505,7 @@
             </div>
             <div>
               <label for="scorePointsInput" class="flex items-center justify-between text-[11px] font-semibold text-brand-800/75 mb-1">
-                <span>Points (0–10)</span>
+                <span id="scorePointsLabelText">Points (0–10)</span>
                 <span id="existingScoreHint" class="text-[10px] font-bold text-brand-600"></span>
               </label>
               <div class="flex gap-2">
@@ -908,6 +908,7 @@
         isDemo: false,
         players: [],
         scores: {},
+        bonus: {},
         gameNames: { ...DEFAULT_GAME_NAMES },
       };
 
@@ -1000,6 +1001,14 @@
           mergedScores[pid] = { ...(olderScores[pid] || {}), ...(newerScores[pid] || {}) };
         }
 
+        const olderBonus = remoteIsNewer ? (db.bonus || {}) : (remote.bonus || {});
+        const newerBonus = remoteIsNewer ? (remote.bonus || {}) : (db.bonus || {});
+        const mergedBonus = {};
+        for (const pid of playerMap.keys()) {
+          if (newerBonus[pid] !== undefined) mergedBonus[pid] = Number(newerBonus[pid]) || 0;
+          else if (olderBonus[pid] !== undefined) mergedBonus[pid] = Number(olderBonus[pid]) || 0;
+        }
+
         const mergedGames = remoteIsNewer
           ? { ...DEFAULT_GAME_NAMES, ...(db.gameNames || {}), ...(remote.gameNames || {}) }
           : { ...DEFAULT_GAME_NAMES, ...(remote.gameNames || {}), ...(db.gameNames || {}) };
@@ -1009,6 +1018,7 @@
           updatedAt: Math.max(remoteTs, localTs),
           players: Array.from(playerMap.values()),
           scores: mergedScores,
+          bonus: mergedBonus,
           gameNames: mergedGames,
         };
       }
@@ -1096,6 +1106,7 @@
                 isDemo: false,
                 players: parsed.players,
                 scores: parsed.scores,
+                bonus: parsed.bonus && typeof parsed.bonus === 'object' ? parsed.bonus : {},
                 gameNames: { ...DEFAULT_GAME_NAMES, ...(parsed.gameNames || {}) },
               };
               return;
@@ -1108,6 +1119,7 @@
           isDemo: false,
           players: [],
           scores: {},
+          bonus: {},
           gameNames: { ...DEFAULT_GAME_NAMES },
         };
       }
@@ -1127,9 +1139,26 @@
         return custom && custom.trim() ? custom.trim() : `Game ${num}`;
       }
 
-      function getPlayerTotal(playerId) {
+      function getPlayerBonus(playerId) {
+        return Number(db.bonus?.[playerId] || 0);
+      }
+
+      function getPlayerGamesTotal(playerId) {
         const map = db.scores[playerId] || {};
         return Object.values(map).reduce((sum, val) => sum + (Number(val) || 0), 0);
+      }
+
+      function getPlayerTotal(playerId) {
+        return getPlayerGamesTotal(playerId) + getPlayerBonus(playerId);
+      }
+
+      function getChartMaxTotal() {
+        let highest = MAX_TOTAL_SCORE;
+        db.players.forEach((p) => {
+          const t = getPlayerTotal(p.id);
+          if (t > highest) highest = t;
+        });
+        return highest <= MAX_TOTAL_SCORE ? MAX_TOTAL_SCORE : Math.ceil(highest / 50) * 50;
       }
 
       function getPlayerGamesCount(playerId) {
@@ -1268,26 +1297,29 @@
         }).join('');
 
         $('gameFilterSelect').innerHTML = optionsHtml;
-        $('scoreGameSelect').innerHTML = optionsHtml;
+        $('scoreGameSelect').innerHTML = optionsHtml + '<option value="bonus">⭐ Bonus Points</option>';
         $('gameFilterSelect').value = prevFilter;
         $('scoreGameSelect').value = prevEntry;
       }
 
       function buildQuickScorePills() {
         const container = $('quickScorePills');
+        const isBonus = $('scoreGameSelect').value === 'bonus';
+        const values = isBonus ? [0, 2, 5, 10, 15, 20, 25, 30, 50] : Array.from({ length: MAX_GAME_SCORE + 1 }, (_, i) => i);
         container.innerHTML = '';
-        for (let i = 0; i <= MAX_GAME_SCORE; i++) {
+        values.forEach((i) => {
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.dataset.score = String(i);
-          btn.textContent = String(i);
-          btn.className = 'quick-pill h-8 w-8 rounded-lg border border-brand-200 bg-brand-50 text-xs font-bold text-brand-800 hover:bg-brand-500 hover:text-white hover:border-brand-500 transition';
+          btn.textContent = isBonus && i > 0 ? `+${i}` : String(i);
+          btn.className = 'quick-pill h-8 min-w-[2rem] px-2 rounded-lg border border-brand-200 bg-brand-50 text-xs font-bold text-brand-800 hover:bg-brand-500 hover:text-white hover:border-brand-500 transition';
           btn.addEventListener('click', () => {
             $('scorePointsInput').value = String(i);
             highlightSelectedPill();
           });
           container.appendChild(btn);
-        }
+        });
+        highlightSelectedPill();
       }
 
       function highlightSelectedPill() {
@@ -1295,18 +1327,34 @@
         document.querySelectorAll('.quick-pill').forEach((btn) => {
           const active = val !== '' && btn.dataset.score === String(Number(val));
           btn.className = active
-            ? 'quick-pill h-8 w-8 rounded-lg border border-brand-500 bg-brand-500 text-xs font-bold text-white shadow-sm transition'
-            : 'quick-pill h-8 w-8 rounded-lg border border-brand-200 bg-brand-50 text-xs font-bold text-brand-800 hover:bg-brand-500 hover:text-white hover:border-brand-500 transition';
+            ? 'quick-pill h-8 min-w-[2rem] px-2 rounded-lg border border-brand-500 bg-brand-500 text-xs font-bold text-white shadow-sm transition'
+            : 'quick-pill h-8 min-w-[2rem] px-2 rounded-lg border border-brand-200 bg-brand-50 text-xs font-bold text-brand-800 hover:bg-brand-500 hover:text-white hover:border-brand-500 transition';
         });
       }
 
       function updateExistingScoreHint() {
         const pid = $('scorePlayerSelect').value;
         const g = $('scoreGameSelect').value;
+        const isBonus = g === 'bonus';
         if ($('viewPlayerPointsBtn')) {
           $('viewPlayerPointsBtn').disabled = !pid;
         }
-        if (pid && db.scores[pid] && db.scores[pid][g] !== undefined) {
+        if ($('scorePointsLabelText')) {
+          $('scorePointsLabelText').textContent = isBonus ? 'Bonus Points (0+)' : 'Points (0–10)';
+        }
+        if ($('scorePointsInput')) {
+          if (isBonus) {
+            $('scorePointsInput').removeAttribute('max');
+            $('scorePointsInput').placeholder = '0+';
+          } else {
+            $('scorePointsInput').max = String(MAX_GAME_SCORE);
+            $('scorePointsInput').placeholder = '0–10';
+          }
+        }
+        if (isBonus) {
+          const curBonus = pid ? getPlayerBonus(pid) : 0;
+          $('existingScoreHint').textContent = pid && curBonus > 0 ? `Current bonus: +${curBonus}` : '';
+        } else if (pid && db.scores[pid] && db.scores[pid][g] !== undefined) {
           $('existingScoreHint').textContent = `Current: ${db.scores[pid][g]}/10`;
         } else {
           $('existingScoreHint').textContent = '';
@@ -1328,13 +1376,13 @@
           if (t > maxTotal) maxTotal = t;
         });
         $('statEntries').textContent = String(entryCount);
-        $('statHigh').textContent = `${maxTotal} / ${MAX_TOTAL_SCORE}`;
+        $('statHigh').textContent = maxTotal > MAX_TOTAL_SCORE ? `${maxTotal} pts` : `${maxTotal} / ${MAX_TOTAL_SCORE}`;
 
       }
 
       function renderPodium() {
         const isTotal = $('viewSelect').value === 'total';
-        const maxVal = isTotal ? MAX_TOTAL_SCORE : MAX_GAME_SCORE;
+        const maxVal = isTotal ? getChartMaxTotal() : MAX_GAME_SCORE;
         const top = getTrueRankedPlayers();
 
         const slots = [
@@ -1351,8 +1399,11 @@
             const val = getPlayerDisplayScore(player.id);
             const played = getPlayerGamesCount(player.id);
             nameEl.textContent = player.name;
-            scoreEl.textContent = `${val} / ${maxVal}`;
-            metaEl.textContent = isTotal ? `${played}/${TOTAL_GAMES} games` : `Total: ${getPlayerTotal(player.id)}`;
+            const bonus = getPlayerBonus(player.id);
+            scoreEl.textContent = isTotal && bonus > 0 ? `${val} pts` : `${val} / ${maxVal}`;
+            metaEl.textContent = isTotal
+              ? (bonus > 0 ? `${played}/${TOTAL_GAMES} games · +${bonus} bonus` : `${played}/${TOTAL_GAMES} games`)
+              : `Total: ${getPlayerTotal(player.id)}`;
           } else {
             nameEl.textContent = '—';
             scoreEl.textContent = `0 / ${maxVal}`;
@@ -1361,8 +1412,10 @@
         });
       }
 
-      function renderYAxis(isTotal) {
-        const ticks = isTotal ? [150, 120, 90, 60, 30, 0] : [10, 8, 6, 4, 2, 0];
+      function renderYAxis(isTotal, maxVal) {
+        const ticks = isTotal
+          ? [maxVal, Math.round(maxVal * 0.8), Math.round(maxVal * 0.6), Math.round(maxVal * 0.4), Math.round(maxVal * 0.2), 0]
+          : [10, 8, 6, 4, 2, 0];
         $('yAxisLabels').innerHTML = ticks.map((t) => `<span>${t}</span>`).join('');
       }
 
@@ -1402,7 +1455,7 @@
               <!-- Hover Tooltip -->
               <div class="bar-tooltip absolute bottom-full mb-2 left-1/2 z-20 w-max rounded-xl bg-brand-950 px-3 py-2 text-[11px] text-white shadow-xl ring-1 ring-white/10">
                 <div class="font-bold">${escapeHtml(p.name)} · ${badge}</div>
-                <div class="text-brand-200 mt-0.5">${isTotal ? `Total: ${val}/${MAX_TOTAL_SCORE}` : `${escapeHtml(getGameLabel($('gameFilterSelect').value))}: ${val}/10`}</div>
+                <div class="text-brand-200 mt-0.5">${isTotal ? `Total: ${val} pts${getPlayerBonus(p.id) > 0 ? ` (+${getPlayerBonus(p.id)} bonus)` : ''}` : `${escapeHtml(getGameLabel($('gameFilterSelect').value))}: ${val}/10`}</div>
                 <div class="text-brand-300/80">${played}/${TOTAL_GAMES} games · Overall ${total} pts</div>
               </div>
 
@@ -1452,17 +1505,20 @@
             <tr class="hover:bg-brand-50/60 transition">
               <td class="py-3 px-3">${rankBadge}</td>
               <td class="py-3 px-3">
-                <button type="button" data-action="details" data-id="${escapeHtml(p.id)}" class="font-bold text-brand-950 hover:text-brand-600 hover:underline text-left transition">
-                  ${escapeHtml(p.name)}
-                </button>
+                <div class="flex flex-wrap items-center gap-1.5">
+                  <button type="button" data-action="details" data-id="${escapeHtml(p.id)}" class="font-bold text-brand-950 hover:text-brand-600 hover:underline text-left transition">
+                    ${escapeHtml(p.name)}
+                  </button>
+                  ${getPlayerBonus(p.id) > 0 ? `<span class="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-extrabold text-amber-800">+${getPlayerBonus(p.id)} bonus</span>` : ''}
+                </div>
               </td>
               <td class="py-3 px-3 w-48">
                 <div class="h-2 w-full overflow-hidden rounded-full bg-brand-100">
-                  <div class="h-full rounded-full bg-gradient-to-r from-brand-400 to-brand-600 transition-all duration-300" style="width: ${pct}%;"></div>
+                  <div class="h-full rounded-full bg-gradient-to-r from-brand-400 to-brand-600 transition-all duration-300" style="width: ${Math.min(100, pct)}%;"></div>
                 </div>
               </td>
               <td class="py-3 px-3 text-center text-xs font-semibold text-brand-700/75">${played} / ${TOTAL_GAMES}</td>
-              <td class="py-3 px-3 text-right font-extrabold text-brand-950">${val} <span class="text-xs font-medium text-brand-400">/ ${maxVal}</span></td>
+              <td class="py-3 px-3 text-right font-extrabold text-brand-950">${val} <span class="text-xs font-medium text-brand-400">${isTotal && getPlayerBonus(p.id) > 0 ? 'pts' : `/ ${maxVal}`}</span></td>
               <td class="py-3 px-3 text-right hide-in-projector">
                 <div class="inline-flex items-center gap-1">
                   <button type="button" data-action="details" data-id="${escapeHtml(p.id)}" class="rounded-lg border border-brand-200 bg-white px-2.5 py-1 text-[11px] font-bold text-brand-800 hover:bg-brand-50 transition">
@@ -1522,7 +1578,7 @@
 
       function render() {
         const isTotal = $('viewSelect').value === 'total';
-        const maxVal = isTotal ? MAX_TOTAL_SCORE : MAX_GAME_SCORE;
+        const maxVal = isTotal ? getChartMaxTotal() : MAX_GAME_SCORE;
 
         $('gameFilterWrap').classList.toggle('hidden', isTotal);
         $('gameFilterWrap').classList.toggle('flex', !isTotal);
@@ -1538,7 +1594,7 @@
         syncAdminUI();
         renderStats();
         renderPodium();
-        renderYAxis(isTotal);
+        renderYAxis(isTotal, maxVal);
         renderChart(players, rankMap, isTotal, maxVal);
         renderTable(players, rankMap, isTotal, maxVal);
         renderPlayerSelect();
@@ -1592,8 +1648,14 @@
           showToast('Choose a participant first.', 'error');
           return;
         }
+        const isBonus = g === 'bonus';
         const num = Number(raw);
-        if (raw === '' || !Number.isInteger(num) || num < 0 || num > MAX_GAME_SCORE) {
+        if (isBonus) {
+          if (raw === '' || !Number.isInteger(num) || num < 0) {
+            showToast('Enter a whole number (0 or higher) for bonus points.', 'error');
+            return;
+          }
+        } else if (raw === '' || !Number.isInteger(num) || num < 0 || num > MAX_GAME_SCORE) {
           showToast('Enter a whole number from 0 to 10.', 'error');
           return;
         }
@@ -1601,20 +1663,37 @@
         const player = db.players.find((p) => p.id === pid);
         if (!player) return;
 
-        const existing = db.scores[pid]?.[g];
-        if (existing !== undefined) {
-          const ok = await openModal({
-            title: 'Replace Existing Score?',
-            body: `${player.name} already has ${existing}/10 in ${getGameLabel(g)}. Replace it with ${num}/10?`,
-            confirmText: 'Replace Score',
-          });
-          if (!ok) return;
+        if (isBonus) {
+          const existingBonus = getPlayerBonus(pid);
+          if (existingBonus > 0 && existingBonus !== num) {
+            const ok = await openModal({
+              title: 'Update Bonus Points?',
+              body: `${player.name} currently has +${existingBonus} bonus points. Change their bonus points to ${num}?`,
+              confirmText: 'Update Bonus',
+            });
+            if (!ok) return;
+          }
+        } else {
+          const existing = db.scores[pid]?.[g];
+          if (existing !== undefined) {
+            const ok = await openModal({
+              title: 'Replace Existing Score?',
+              body: `${player.name} already has ${existing}/10 in ${getGameLabel(g)}. Replace it with ${num}/10?`,
+              confirmText: 'Replace Score',
+            });
+            if (!ok) return;
+          }
         }
 
         const prevLeaderId = getTrueRankedPlayers()[0]?.id || null;
         pushUndoState();
-        if (!db.scores[pid]) db.scores[pid] = {};
-        db.scores[pid][g] = num;
+        if (isBonus) {
+          if (!db.bonus) db.bonus = {};
+          db.bonus[pid] = num;
+        } else {
+          if (!db.scores[pid]) db.scores[pid] = {};
+          db.scores[pid][g] = num;
+        }
         db.isDemo = false;
         saveToStorage();
         $('scorePointsInput').value = '';
@@ -1622,10 +1701,15 @@
         render();
 
         const newLeaderId = getTrueRankedPlayers()[0]?.id || null;
-        if (num === MAX_GAME_SCORE || (newLeaderId && newLeaderId !== prevLeaderId)) {
+        if ((!isBonus && num === MAX_GAME_SCORE) || (isBonus && num > 0) || (newLeaderId && newLeaderId !== prevLeaderId)) {
           fireConfetti();
         }
-        showToast(`Saved ${num}/10 for ${player.name} (${getGameLabel(g)}).`, 'success');
+        showToast(
+          isBonus
+            ? `Saved +${num} bonus points for ${player.name}.`
+            : `Saved ${num}/10 for ${player.name} (${getGameLabel(g)}).`,
+          'success'
+        );
       }
 
       function toggleProjector(forceState) {
@@ -1707,7 +1791,32 @@
         selectEl.value = player.id;
 
         const scoresMap = db.scores[player.id] || {};
-        $('detailsGamesList').innerHTML = Array.from({ length: TOTAL_GAMES }, (_, idx) => {
+        const bonusPts = getPlayerBonus(player.id);
+        const bonusRowHtml = `
+          <div class="flex items-center justify-between gap-3 py-2.5 bg-amber-50/70 -mx-5 px-5">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-2">
+                <span class="w-7 shrink-0 text-xs font-extrabold text-amber-600">⭐</span>
+                <span class="truncate text-xs sm:text-sm font-extrabold text-amber-950">Bonus Points</span>
+              </div>
+              <div class="mt-0.5 ml-9 text-[11px] font-medium text-amber-800/75">Extra points added to total score</div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <span class="inline-flex min-w-[68px] justify-center rounded-lg px-2.5 py-1 text-xs font-extrabold ${bonusPts > 0 ? 'bg-amber-200/80 text-amber-950' : 'bg-white text-slate-400 border border-amber-200/70'}">
+                ${bonusPts > 0 ? `+${bonusPts}` : '0'}
+              </span>
+              <button
+                type="button"
+                data-edit-player="${escapeHtml(player.id)}"
+                data-edit-game="bonus"
+                class="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-bold text-amber-900 hover:bg-amber-100 transition"
+              >
+                ${bonusPts > 0 ? 'Edit' : 'Add'}
+              </button>
+            </div>
+          </div>
+        `;
+        $('detailsGamesList').innerHTML = bonusRowHtml + Array.from({ length: TOTAL_GAMES }, (_, idx) => {
           const num = idx + 1;
           const label = getGameLabel(num);
           const rawVal = scoresMap[num];
@@ -1777,11 +1886,11 @@
       function exportCsv() {
         const ranked = getTrueRankedPlayers();
         const rankMap = getRankMap();
-        const headers = ['Rank', 'Participant', 'Total Score', 'Games Played'];
+        const headers = ['Rank', 'Participant', 'Total Score', 'Bonus Points', 'Games Played'];
         for (let i = 1; i <= TOTAL_GAMES; i++) headers.push(getGameLabel(i));
 
         const rows = ranked.map((p) => {
-          const cols = [rankMap[p.id], p.name, getPlayerTotal(p.id), getPlayerGamesCount(p.id)];
+          const cols = [rankMap[p.id], p.name, getPlayerTotal(p.id), getPlayerBonus(p.id), getPlayerGamesCount(p.id)];
           for (let i = 1; i <= TOTAL_GAMES; i++) {
             const v = db.scores[p.id]?.[i];
             cols.push(v !== undefined ? v : '');
@@ -1826,7 +1935,10 @@
           $('scorePlayerSearchInput').focus();
         });
         $('scorePlayerSelect').addEventListener('change', updateExistingScoreHint);
-        $('scoreGameSelect').addEventListener('change', updateExistingScoreHint);
+        $('scoreGameSelect').addEventListener('change', () => {
+          buildQuickScorePills();
+          updateExistingScoreHint();
+        });
         $('scorePointsInput').addEventListener('input', highlightSelectedPill);
         $('scorePointsInput').addEventListener('keydown', (e) => {
           if (e.key === 'Enter') saveScore();
@@ -1933,6 +2045,7 @@
             pushUndoState();
             db.players = db.players.filter((p) => p.id !== id);
             delete db.scores[id];
+            if (db.bonus) delete db.bonus[id];
             saveToStorage();
             render();
             showToast(`Removed ${player.name}.`, 'info');
@@ -1951,6 +2064,7 @@
           if (!ok) return;
           pushUndoState();
           db.scores = {};
+          db.bonus = {};
           db.isDemo = false;
           saveToStorage();
           render();
@@ -1966,7 +2080,7 @@
           });
           if (!ok) return;
           pushUndoState();
-          db = { isDemo: false, players: [], scores: {}, gameNames: { ...DEFAULT_GAME_NAMES } };
+          db = { isDemo: false, players: [], scores: {}, bonus: {}, gameNames: { ...DEFAULT_GAME_NAMES } };
           saveToStorage();
           populateGameSelects();
           render();
@@ -2019,6 +2133,7 @@
                 isDemo: false,
                 players: parsed.players,
                 scores: parsed.scores,
+                bonus: parsed.bonus && typeof parsed.bonus === 'object' ? parsed.bonus : {},
                 gameNames: { ...DEFAULT_GAME_NAMES, ...(parsed.gameNames || {}) },
               };
               saveToStorage();
@@ -2065,6 +2180,7 @@
           renderPlayerSelect(false);
           $('scorePlayerSelect').value = pid;
           $('scoreGameSelect').value = gNum;
+          buildQuickScorePills();
           updateExistingScoreHint();
           $('scorePointsInput').focus();
           $('entryPanel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
