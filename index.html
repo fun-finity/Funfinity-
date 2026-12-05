@@ -464,12 +464,48 @@
           </div>
         </div>
 
-        <!-- Record Score Box -->
+        <!-- Record Score Box (Scoring PIN Protected) -->
         <div class="lg:col-span-8 rounded-xl bg-white border border-brand-200/80 p-3.5 space-y-3">
-          <div class="text-[11px] font-bold uppercase tracking-wider text-brand-800">
-            2. Record or Update Mini-Game Score
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="text-[11px] font-bold uppercase tracking-wider text-brand-800">
+              2. Record or Update Mini-Game Score
+            </div>
+            <span id="scoringUnlockedBadge" class="hidden inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700 ring-1 ring-emerald-200">
+              <i data-lucide="unlock" class="h-3 w-3"></i>
+              Scoring Unlocked
+            </span>
           </div>
 
+          <div id="scoringPinLocked" class="rounded-xl border border-brand-200 bg-brand-50/60 p-4 space-y-3">
+            <div class="flex items-start gap-2.5">
+              <div class="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-brand-100 text-brand-700">
+                <i data-lucide="key-round" class="h-4 w-4"></i>
+              </div>
+              <div>
+                <div class="text-xs font-extrabold text-brand-950">Scoring PIN Required to Assign Marks</div>
+                <p class="text-[11px] text-brand-800/70 mt-0.5">Enter the Scoring PIN (or Admin PIN) to assign or update participant scores.</p>
+              </div>
+            </div>
+            <div class="flex gap-2 max-w-xs">
+              <input
+                id="scoringPinInput"
+                type="password"
+                inputmode="numeric"
+                maxlength="12"
+                placeholder="Scoring PIN"
+                class="min-w-0 flex-1 rounded-xl border border-brand-200 bg-white px-3 py-2 text-xs font-bold text-brand-950 placeholder:text-brand-300 focus:border-brand-500 focus:outline-none"
+              />
+              <button
+                id="unlockScoringPinBtn"
+                type="button"
+                class="shrink-0 rounded-xl bg-brand-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-brand-700 transition"
+              >
+                Unlock
+              </button>
+            </div>
+          </div>
+
+          <div id="scoringPinUnlocked" class="hidden space-y-3">
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <div class="flex items-center justify-between mb-1">
@@ -533,6 +569,7 @@
           <div class="flex flex-wrap items-center gap-1.5 pt-1">
             <span class="text-[11px] font-semibold text-brand-700/70 mr-1">Quick pick:</span>
             <div id="quickScorePills" class="flex flex-wrap gap-1.5"></div>
+          </div>
           </div>
         </div>
       </div>
@@ -690,8 +727,9 @@
         <div>
           <label for="pinTypeSelect" class="block text-[11px] font-bold uppercase tracking-wider text-brand-700 mb-1">Which PIN?</label>
           <select id="pinTypeSelect" class="w-full rounded-xl border border-brand-200 bg-brand-50/50 px-3 py-2 text-xs font-bold text-brand-950 focus:border-brand-500 focus:outline-none">
-            <option value="member">Member PIN (Score Entry Access)</option>
-            <option value="admin">Admin PIN (Rename Mini-Games)</option>
+            <option value="member">Member PIN (Open Website)</option>
+            <option value="scoring">Scoring PIN (Assign Marks)</option>
+            <option value="admin">Admin PIN (Manage Players, Games &amp; PINs)</option>
           </select>
         </div>
         <div>
@@ -878,10 +916,13 @@
       const STORAGE_KEY = 'funfinity-leaderboard-v1';
       const PIN_STORAGE_KEY = 'funfinity-member-pin-v1';
       const ADMIN_PIN_STORAGE_KEY = 'funfinity-admin-pin-v1';
+      const SCORING_PIN_STORAGE_KEY = 'funfinity-scoring-pin-v1';
       const SESSION_UNLOCK_KEY = 'funfinity-unlocked-v1';
       const DEFAULT_PIN = '2026';
+      const DEFAULT_SCORING_PIN = '4567';
       const DEFAULT_ADMIN_PIN = '9999';
       let adminUnlocked = false;
+      let scoringUnlocked = false;
       const SYNC_CONFIG_KEY = 'funfinity-sync-config-v1';
       const DEFAULT_SYNC_URL = 'https://funfinity-2658c-default-rtdb.firebaseio.com';
       const DEFAULT_SYNC_ROOM = 'funfinity-event';
@@ -906,6 +947,10 @@
 
       let db = {
         isDemo: false,
+        clearedAt: 0,
+        playersClearedAt: 0,
+        gameNamesUpdatedAt: 0,
+        deletedIds: {},
         players: [],
         scores: {},
         bonus: {},
@@ -983,39 +1028,82 @@
         const localTs = Number(db.updatedAt || 0);
         const remoteIsNewer = remoteTs >= localTs;
 
-        // Merge players by id (preserving players added on either device)
+        const remotePlayersCleared = Number(remote.playersClearedAt || 0);
+        const localPlayersCleared = Number(db.playersClearedAt || 0);
+        const maxPlayersCleared = Math.max(remotePlayersCleared, localPlayersCleared);
+
+        const remoteCleared = Number(remote.clearedAt || 0);
+        const localCleared = Number(db.clearedAt || 0);
+        const maxCleared = Math.max(remoteCleared, localCleared);
+
+        // If one side cleared all players more recently than the other side's last update, discard the stale side
+        const useRemotePlayers = remotePlayersCleared <= localTs;
+        const useLocalPlayers = localPlayersCleared <= remoteTs;
+
+        const mergedDeleted = { ...(db.deletedIds || {}), ...(remote.deletedIds || {}) };
+
+        // Merge players by id (respecting Clear All and individual deletions)
         const playerMap = new Map();
-        const primary = remoteIsNewer ? (remote.players || []) : (db.players || []);
-        const secondary = remoteIsNewer ? (db.players || []) : (remote.players || []);
+        const remotePlayersList = useRemotePlayers ? (Array.isArray(remote.players) ? remote.players : []) : [];
+        const localPlayersList = useLocalPlayers ? (Array.isArray(db.players) ? db.players : []) : [];
+        const primary = remoteIsNewer ? remotePlayersList : localPlayersList;
+        const secondary = remoteIsNewer ? localPlayersList : remotePlayersList;
         [...primary, ...secondary].forEach((p) => {
-          if (p && p.id && !playerMap.has(p.id)) {
+          if (p && p.id && !mergedDeleted[p.id] && !playerMap.has(p.id)) {
             playerMap.set(p.id, p);
           }
         });
 
-        // Merge scores per player & game (newer timestamp wins on conflicts)
+        // Merge scores & bonus (discarding stale scores if Reset Scores or Clear All happened more recently)
+        const useRemoteScores = remoteCleared <= localTs && useRemotePlayers;
+        const useLocalScores = localCleared <= remoteTs && useLocalPlayers;
+        const rScores = useRemoteScores && remote.scores && typeof remote.scores === 'object' ? remote.scores : {};
+        const lScores = useLocalScores && db.scores && typeof db.scores === 'object' ? db.scores : {};
+
         const mergedScores = {};
-        const olderScores = remoteIsNewer ? (db.scores || {}) : (remote.scores || {});
-        const newerScores = remoteIsNewer ? (remote.scores || {}) : (db.scores || {});
+        const olderScores = remoteIsNewer ? lScores : rScores;
+        const newerScores = remoteIsNewer ? rScores : lScores;
         for (const pid of playerMap.keys()) {
           mergedScores[pid] = { ...(olderScores[pid] || {}), ...(newerScores[pid] || {}) };
         }
 
-        const olderBonus = remoteIsNewer ? (db.bonus || {}) : (remote.bonus || {});
-        const newerBonus = remoteIsNewer ? (remote.bonus || {}) : (db.bonus || {});
+        const rBonus = useRemoteScores && remote.bonus && typeof remote.bonus === 'object' ? remote.bonus : {};
+        const lBonus = useLocalScores && db.bonus && typeof db.bonus === 'object' ? db.bonus : {};
+        const olderBonus = remoteIsNewer ? lBonus : rBonus;
+        const newerBonus = remoteIsNewer ? rBonus : lBonus;
         const mergedBonus = {};
         for (const pid of playerMap.keys()) {
           if (newerBonus[pid] !== undefined) mergedBonus[pid] = Number(newerBonus[pid]) || 0;
           else if (olderBonus[pid] !== undefined) mergedBonus[pid] = Number(olderBonus[pid]) || 0;
         }
 
-        const mergedGames = remoteIsNewer
-          ? { ...DEFAULT_GAME_NAMES, ...(db.gameNames || {}), ...(remote.gameNames || {}) }
-          : { ...DEFAULT_GAME_NAMES, ...(remote.gameNames || {}), ...(db.gameNames || {}) };
+        const remoteGamesTs = Number(remote.gameNamesUpdatedAt || 0);
+        const localGamesTs = Number(db.gameNamesUpdatedAt || 0);
+        const maxGamesTs = Math.max(remoteGamesTs, localGamesTs);
+        const normalizeGames = (gObj) => {
+          const out = {};
+          if (!gObj || typeof gObj !== 'object') return out;
+          for (let i = 1; i <= TOTAL_GAMES; i++) {
+            if (gObj[i] !== undefined && gObj[i] !== null) out[i] = String(gObj[i]);
+          }
+          return out;
+        };
+        const rGames = normalizeGames(remote.gameNames);
+        const lGames = normalizeGames(db.gameNames);
+        const remoteGamesNewer = remoteGamesTs > 0 || localGamesTs > 0
+          ? remoteGamesTs >= localGamesTs
+          : remoteIsNewer;
+        const mergedGames = remoteGamesNewer
+          ? { ...DEFAULT_GAME_NAMES, ...lGames, ...rGames }
+          : { ...DEFAULT_GAME_NAMES, ...rGames, ...lGames };
 
         db = {
           isDemo: false,
           updatedAt: Math.max(remoteTs, localTs),
+          clearedAt: maxCleared,
+          playersClearedAt: maxPlayersCleared,
+          gameNamesUpdatedAt: maxGamesTs,
+          deletedIds: mergedDeleted,
           players: Array.from(playerMap.values()),
           scores: mergedScores,
           bonus: mergedBonus,
@@ -1031,18 +1119,18 @@
           if (!res.ok) throw new Error('Sync fetch failed');
           const remote = await res.json();
           updateSyncIndicator('connected');
-          if (remote && Array.isArray(remote.players) && remote.scores && typeof remote.scores === 'object') {
+          if (remote && typeof remote === 'object' && remote.updatedAt !== undefined) {
             const remoteTs = Number(remote.updatedAt || 0);
             const localTs = Number(db.updatedAt || 0);
             if (remoteTs !== localTs) {
-              const hadLocalOnlyPlayers = localTs > remoteTs && db.players.length > 0;
+              const shouldPushBack = localTs > remoteTs;
               mergeCloudState(remote);
               try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
               } catch (err) {}
               populateGameSelects();
               render();
-              if (hadLocalOnlyPlayers) {
+              if (shouldPushBack) {
                 await pushToCloud();
               }
             }
@@ -1104,6 +1192,10 @@
             if (parsed && !parsed.isDemo && Array.isArray(parsed.players) && parsed.scores && typeof parsed.scores === 'object') {
               db = {
                 isDemo: false,
+                clearedAt: Number(parsed.clearedAt || 0),
+                playersClearedAt: Number(parsed.playersClearedAt || 0),
+                gameNamesUpdatedAt: Number(parsed.gameNamesUpdatedAt || 0),
+                deletedIds: parsed.deletedIds && typeof parsed.deletedIds === 'object' ? parsed.deletedIds : {},
                 players: parsed.players,
                 scores: parsed.scores,
                 bonus: parsed.bonus && typeof parsed.bonus === 'object' ? parsed.bonus : {},
@@ -1117,6 +1209,10 @@
         }
         db = {
           isDemo: false,
+          clearedAt: 0,
+          playersClearedAt: 0,
+          gameNamesUpdatedAt: 0,
+          deletedIds: {},
           players: [],
           scores: {},
           bonus: {},
@@ -1610,6 +1706,15 @@
           unlockedEl.classList.toggle('hidden', !adminUnlocked);
           unlockedEl.classList.toggle('flex', adminUnlocked);
         }
+        const sLocked = $('scoringPinLocked');
+        const sUnlocked = $('scoringPinUnlocked');
+        const sBadge = $('scoringUnlockedBadge');
+        if (sLocked && sUnlocked) {
+          const isOpen = scoringUnlocked || adminUnlocked;
+          sLocked.classList.toggle('hidden', isOpen);
+          sUnlocked.classList.toggle('hidden', !isOpen);
+          if (sBadge) sBadge.classList.toggle('hidden', !isOpen);
+        }
       }
 
       function addParticipant() {
@@ -1640,6 +1745,10 @@
       }
 
       async function saveScore() {
+        if (!scoringUnlocked && !adminUnlocked) {
+          showToast('Enter the Scoring PIN to assign marks.', 'error');
+          return;
+        }
         const pid = $('scorePlayerSelect').value;
         const g = $('scoreGameSelect').value;
         const raw = $('scorePointsInput').value.trim();
@@ -2043,6 +2152,8 @@
             });
             if (!ok) return;
             pushUndoState();
+            if (!db.deletedIds) db.deletedIds = {};
+            db.deletedIds[id] = Date.now();
             db.players = db.players.filter((p) => p.id !== id);
             delete db.scores[id];
             if (db.bonus) delete db.bonus[id];
@@ -2065,6 +2176,7 @@
           pushUndoState();
           db.scores = {};
           db.bonus = {};
+          db.clearedAt = Date.now();
           db.isDemo = false;
           saveToStorage();
           render();
@@ -2080,7 +2192,18 @@
           });
           if (!ok) return;
           pushUndoState();
-          db = { isDemo: false, players: [], scores: {}, bonus: {}, gameNames: { ...DEFAULT_GAME_NAMES } };
+          const nowTs = Date.now();
+          db = {
+            isDemo: false,
+            clearedAt: nowTs,
+            playersClearedAt: nowTs,
+            gameNamesUpdatedAt: nowTs,
+            deletedIds: {},
+            players: [],
+            scores: {},
+            bonus: {},
+            gameNames: { ...DEFAULT_GAME_NAMES },
+          };
           saveToStorage();
           populateGameSelects();
           render();
@@ -2213,6 +2336,7 @@
           const entered = $('entryAdminPinInput').value.trim();
           if (entered === getAdminPin()) {
             adminUnlocked = true;
+            scoringUnlocked = true;
             $('entryAdminPinInput').value = '';
             render();
             if (window.lucide) window.lucide.createIcons();
@@ -2227,6 +2351,25 @@
         $('entryAdminPinInput').addEventListener('keydown', (e) => {
           if (e.key === 'Enter') tryUnlockEntryAdmin();
         });
+
+        const tryUnlockScoringPin = () => {
+          const entered = $('scoringPinInput').value.trim();
+          if (entered === getScoringPin() || entered === getAdminPin()) {
+            scoringUnlocked = true;
+            if (entered === getAdminPin()) adminUnlocked = true;
+            $('scoringPinInput').value = '';
+            render();
+            if (window.lucide) window.lucide.createIcons();
+            showToast('Scoring unlocked! You can now assign marks.', 'success');
+          } else {
+            showToast('Incorrect Scoring PIN.', 'error');
+            $('scoringPinInput').select();
+          }
+        };
+        $('unlockScoringPinBtn').addEventListener('click', tryUnlockScoringPin);
+        $('scoringPinInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') tryUnlockScoringPin();
+        });
         $('gamesAdminPinInput').addEventListener('keydown', (e) => {
           if (e.key === 'Enter') tryUnlockGamesAdmin();
         });
@@ -2240,6 +2383,7 @@
           });
           pushUndoState();
           db.gameNames = updated;
+          db.gameNamesUpdatedAt = Date.now();
           saveToStorage();
           populateGameSelects();
           render();
@@ -2276,6 +2420,20 @@
         } catch (err) {}
       }
 
+      function getScoringPin() {
+        try {
+          const saved = localStorage.getItem(SCORING_PIN_STORAGE_KEY);
+          if (saved && saved.length >= 4) return saved;
+        } catch (err) {}
+        return DEFAULT_SCORING_PIN;
+      }
+
+      function setScoringPin(newPin) {
+        try {
+          localStorage.setItem(SCORING_PIN_STORAGE_KEY, newPin);
+        } catch (err) {}
+      }
+
       function isSessionUnlocked() {
         try {
           return sessionStorage.getItem(SESSION_UNLOCK_KEY) === '1';
@@ -2306,6 +2464,7 @@
 
       function lockApp() {
         adminUnlocked = false;
+        scoringUnlocked = false;
         setSessionUnlocked(false);
         if (document.body.classList.contains('projector-mode')) {
           toggleProjector(false);
@@ -2378,6 +2537,9 @@
           if (mode === 'admin') {
             setAdminPin(nxt);
             showToast('Admin PIN updated.', 'success');
+          } else if (mode === 'scoring') {
+            setScoringPin(nxt);
+            showToast('Scoring PIN updated.', 'success');
           } else {
             setMemberPin(nxt);
             showToast('Member PIN updated.', 'success');
